@@ -6,6 +6,9 @@ import subprocess
 from harness import EvalTask
 
 
+import sys
+
+
 def extract_task_from_commit(
     repo_path: Path,
     fix_commit: str,
@@ -49,6 +52,31 @@ def extract_task_from_commit(
         base_commit=base_commit,
         test_patch=test_patch,
         # Set PYTHONPATH so pytest imports the isolated worktree's src/, not an installed package
-        test_command=["python", "-m", "pytest", "-q"] + target_tests,
+        # Ignore pytest deprecation warnings so newer pytest versions don't abort on older test suites
+        test_command=[
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-W",
+            "ignore::pytest.PytestRemovedIn10Warning",
+        ] + target_tests,
         issue_text=issue_description,
     )
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Extract an evaluation task from a git commit.")
+    parser.add_argument("--repo", type=Path, default=Path("repos/click"), help="Path to git repository")
+    parser.add_argument("--commit", type=str, default="762c97e", help="Commit SHA to extract from")
+    parser.add_argument("--task-id", type=str, default="click-test-task", help="Task ID")
+    parser.add_argument("--issue", type=str, default="Fix issue", help="Issue description")
+    args = parser.parse_args()
+
+    task = extract_task_from_commit(args.repo, args.commit, args.task_id, args.issue)
+    print(f"Extracted task: {task.task_id}")
+    print(f"Base commit: {task.base_commit}")
+    print(f"Test command: {task.test_command}")
+    print(f"Test patch length: {len(task.test_patch)} bytes")

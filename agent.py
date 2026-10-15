@@ -6,23 +6,168 @@ Compatible with OpenAI-style tool-calling endpoints (vLLM, SGLang, Ollama).
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 from typing import Any
 from openai import OpenAI
 
 
 # =====================================================================
-# 1. Tool Implementations (Sandboxed to Worktree)
+# 1. Bubblewrap Sandbox & Workspace Tools
 # =====================================================================
+
+class BwrapSandbox:
+    """Wraps bash commands inside Bubblewrap (bwrap) for isolation."""
+
+    _warned_once = False
+
+    def __init__(self, workspace_root: Path, strict: bool = False):
+        self.workspace_root = workspace_root.resolve()
+        self.strict = strict
+        self._available, self._reason = self.check_availability()
+        if not self._available and not BwrapSandbox._warned_once:
+            BwrapSandbox._warned_once = True
+            print(
+                f"[BwrapSandbox] Warning: {self._reason}\n"
+                f"Falling back to direct subprocess execution. "
+                f"To enable bwrap containment on Ubuntu 24.04, run:\n"
+                f"  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0",
+                flush=True,
+            )
+
+    @classmethod
+    def check_availability(cls) -> tuple[bool, str]:
+        bwrap_path = shutil.which("bwrap")
+        if not bwrap_path:
+            return False, "bwrap binary not found in PATH"
+        try:
+            # Probe if bwrap can run a trivial read-only container
+            probe = subprocess.run(
+                [bwrap_path, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "true"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if probe.returncode == 0:
+                return True, "bwrap functional"
+            err = probe.stderr.strip() or f"exit code {probe.returncode}"
+            return False, f"bwrap cannot start unprivileged user namespace ({err})"
+        except Exception as e:
+            return False, f"bwrap probe failed: {e}"
+
+    @property
+    def is_functional(self) -> bool:
+        return self._available
+
+    def run(self, command: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        python_path = f"{self.workspace_root / 'src'}:{env.get('PYTHONPATH', '')}"
+        env["PYTHONPATH"] = python_path
+
+        if self.is_functional:
+            cmd = [
+                "bwrap",
+                "--ro-bind", "/", "/",
+                "--bind", str(self.workspace_root), str(self.workspace_root),
+                "--dev", "/dev",
+                "--proc", "/proc",
+                "--setenv", "PYTHONPATH", python_path,
+                "--chdir", str(self.workspace_root),
+                "bash", "-c", command,
+            ]
+            return subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env=env,
+            )
+        elif self.strict:
+            raise RuntimeError(f"Strict sandbox mode required but bwrap is unavailable: {self._reason}")
+        else:
+            return subprocess.run(
+                ["bash", "-c", command],
+                cwd=self.workspace_root,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env=env,
+            )
+
+
+@dataclasses.dataclass
+class AgentRunStats:
+    total_turns: int = 0
+    tool_calls_count: int = 0
+    invalid_tool_calls: int = 0
+    tool_errors: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    files_read_count: int = 0
+    files_written_count: int = 0
+    bash_commands_count: int = 0
+    read_bytes: int = 0
+    written_bytes: int = 0
+    repeated_commands_count: int = 0
+    trajectory: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+
+    @property
+    def context_bloat_ratio(self) -> float:
+        """Ratio of bytes read to bytes written."""
+        return round(self.read_bytes / max(self.written_bytes, 1), 2)
+
+    @property
+    def format_discipline_pass(self) -> bool:
+        return self.invalid_tool_calls == 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "total_turns": self.total_turns,
+            "tool_calls_count": self.tool_calls_count,
+            "invalid_tool_calls": self.invalid_tool_calls,
+            "tool_errors": self.tool_errors,
+            "format_discipline_pass": self.format_discipline_pass,
+            "tokens": {
+                "prompt_tokens": self.prompt_tokens,
+                "completion_tokens": self.completion_tokens,
+                "total_tokens": self.total_tokens,
+            },
+            "efficiency": {
+                "files_read_count": self.files_read_count,
+                "files_written_count": self.files_written_count,
+                "bash_commands_count": self.bash_commands_count,
+                "read_bytes": self.read_bytes,
+                "written_bytes": self.written_bytes,
+                "context_bloat_ratio": self.context_bloat_ratio,
+            },
+            "trajectory_recovery": {
+                "repeated_commands_count": self.repeated_commands_count,
+            },
+        }
+
 
 class WorkspaceTools:
     """Provides file and shell operations bounded strictly to the worktree root."""
 
-    def __init__(self, root: Path, bash_timeout: int = 30):
+    def __init__(
+        self,
+        root: Path,
+        bash_timeout: int = 30,
+        use_bwrap: bool = True,
+        strict_bwrap: bool = False,
+        stats: AgentRunStats | None = None,
+    ):
         self.root = root.resolve()
         self.bash_timeout = bash_timeout
+        self.stats = stats or AgentRunStats()
+        self.use_bwrap = use_bwrap
+        self.sandbox = BwrapSandbox(self.root, strict=strict_bwrap) if use_bwrap else None
+        self._last_command: str | None = None
 
     def _resolve(self, path_str: str) -> Path:
         resolved = (self.root / path_str).resolve()
@@ -35,13 +180,18 @@ class WorkspaceTools:
         try:
             target = self._resolve(path)
             if not target.is_file():
+                self.stats.tool_errors += 1
                 return f"Error: File '{path}' does not exist."
-            lines = target.read_text(errors="replace").splitlines()
+            raw_bytes = target.read_bytes()
+            self.stats.files_read_count += 1
+            self.stats.read_bytes += len(raw_bytes)
+            lines = raw_bytes.decode(errors="replace").splitlines()
             if len(lines) > max_lines:
                 preview = "\n".join(lines[:max_lines])
                 return f"{preview}\n\n[Warning: Output truncated at {max_lines} lines. {len(lines)} total lines.]"
             return "\n".join(lines)
         except Exception as e:
+            self.stats.tool_errors += 1
             return f"Error reading file: {e}"
 
     def write_file(self, path: str, content: str) -> str:
@@ -49,21 +199,37 @@ class WorkspaceTools:
         try:
             target = self._resolve(path)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content)
-            return f"Successfully wrote {len(content.encode('utf-8'))} bytes to '{path}'."
+            encoded = content.encode("utf-8")
+            target.write_bytes(encoded)
+            self.stats.files_written_count += 1
+            self.stats.written_bytes += len(encoded)
+            return f"Successfully wrote {len(encoded)} bytes to '{path}'."
         except Exception as e:
+            self.stats.tool_errors += 1
             return f"Error writing file: {e}"
 
     def run_bash(self, command: str) -> str:
-        """Runs a bash command inside the workspace directory."""
+        """Runs a bash command inside the workspace directory (sandboxed via bwrap when enabled)."""
+        clean_cmd = command.strip()
+        if self._last_command is not None and clean_cmd == self._last_command:
+            self.stats.repeated_commands_count += 1
+        self._last_command = clean_cmd
+        self.stats.bash_commands_count += 1
+
         try:
-            res = subprocess.run(
-                ["bash", "-c", command],
-                cwd=self.root,
-                capture_output=True,
-                text=True,
-                timeout=self.bash_timeout,
-            )
+            if self.sandbox:
+                res = self.sandbox.run(command, timeout=self.bash_timeout)
+            else:
+                env = os.environ.copy()
+                env["PYTHONPATH"] = f"{self.root / 'src'}:{env.get('PYTHONPATH', '')}"
+                res = subprocess.run(
+                    ["bash", "-c", command],
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                    timeout=self.bash_timeout,
+                    env=env,
+                )
             output = []
             if res.stdout:
                 output.append(f"[stdout]\n{res.stdout.strip()}")
@@ -74,17 +240,22 @@ class WorkspaceTools:
             output.append(f"[Exit code: {res.returncode}]")
             return "\n".join(output)
         except subprocess.TimeoutExpired:
+            self.stats.tool_errors += 1
             return f"Error: Command timed out after {self.bash_timeout}s."
         except Exception as e:
+            self.stats.tool_errors += 1
             return f"Error running bash command: {e}"
 
     def dispatch(self, tool_name: str, args: dict[str, Any]) -> str:
+        self.stats.tool_calls_count += 1
         if tool_name == "read_file":
-            return self.read_file(args["path"])
+            return self.read_file(args.get("path", ""))
         elif tool_name == "write_file":
-            return self.write_file(args["path"], args["content"])
+            return self.write_file(args.get("path", ""), args.get("content", ""))
         elif tool_name == "run_bash":
-            return self.run_bash(args["command"])
+            return self.run_bash(args.get("command", ""))
+        self.stats.invalid_tool_calls += 1
+        self.stats.tool_errors += 1
         return f"Error: Unknown tool '{tool_name}'."
 
 
@@ -159,21 +330,30 @@ def make_agent(
     base_url: str = "http://localhost:8000/v1",
     api_key: str = "EMPTY",
     max_turns: int = 15,
+    use_bwrap: bool = True,
+    strict_bwrap: bool = False,
 ):
     """
-    Returns an agent_fn(worktree: Path, issue_text: str) compatible
-    with the evaluation harness.
+    Returns an agent_fn(worktree: Path, issue_text: str) -> AgentRunStats
+    compatible with the evaluation harness.
     """
     client = OpenAI(base_url=base_url, api_key=api_key)
 
-    def agent_fn(worktree: Path, issue_text: str) -> None:
-        tools = WorkspaceTools(root=worktree)
+    def agent_fn(worktree: Path, issue_text: str) -> AgentRunStats:
+        stats = AgentRunStats()
+        tools = WorkspaceTools(
+            root=worktree,
+            use_bwrap=use_bwrap,
+            strict_bwrap=strict_bwrap,
+            stats=stats,
+        )
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": f"Issue to resolve:\n\n{issue_text}"},
         ]
 
         for turn in range(1, max_turns + 1):
+            stats.total_turns = turn
             response = client.chat.completions.create(
                 model=model_name,
                 messages=messages,
@@ -182,9 +362,17 @@ def make_agent(
                 temperature=0.0,
             )
 
+            # Record token usage
+            if response.usage:
+                stats.prompt_tokens += response.usage.prompt_tokens or 0
+                stats.completion_tokens += response.usage.completion_tokens or 0
+                stats.total_tokens += response.usage.total_tokens or 0
+
             choice = response.choices[0]
             message = choice.message
-            messages.append(message.model_dump())
+            msg_dict = message.model_dump()
+            messages.append(msg_dict)
+            stats.trajectory.append({"turn": turn, "message": msg_dict})
 
             # If no tools are called, the agent has finished its work or responded with text
             if not message.tool_calls:
@@ -200,29 +388,44 @@ def make_agent(
                     args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                     output = tools.dispatch(fn_name, args)
                 except Exception as e:
+                    stats.invalid_tool_calls += 1
+                    stats.tool_errors += 1
                     output = f"Tool execution error: {e}"
 
                 # Append tool result back into context
-                messages.append({
+                tool_result_msg = {
                     "role": "tool",
                     "tool_call_id": call_id,
                     "content": output,
-                })
+                }
+                messages.append(tool_result_msg)
+                stats.trajectory.append({"turn": turn, "tool_result": tool_result_msg})
+
+        return stats
 
     return agent_fn
 
 
-# =====================================================================
-# 4. Wiring into the Evaluation Harness
-# =====================================================================
 if __name__ == "__main__":
-    # Create the agent pointing to a local model endpoint (vLLM / SGLang)
-    agent = make_agent(
-        model_name="Qwen/Qwen2.5-Coder-32B-Instruct",
-        base_url="http://localhost:8000/v1",
-        max_turns=12,
-    )
+    import tempfile
 
-    # Plug directly into the previous harness:
-    # result = run_eval_task(sample_task, agent)
-    # print(f"Resolved: {result.resolved}")
+    print("Checking Bubblewrap sandbox availability:")
+    is_avail, reason = BwrapSandbox.check_availability()
+    print(f"  Available: {is_avail} ({reason})")
+
+    # Test tools in an ephemeral directory
+    with tempfile.TemporaryDirectory() as temp_dir:
+        root_path = Path(temp_dir)
+        stats = AgentRunStats()
+        tools = WorkspaceTools(root=root_path, use_bwrap=True, stats=stats)
+
+        write_res = tools.write_file("test.txt", "hello mini-swe-bench")
+        print(f"  write_file: {write_res}")
+
+        read_res = tools.read_file("test.txt")
+        print(f"  read_file: {read_res}")
+
+        bash_res = tools.run_bash("echo 'hello from sandbox'")
+        print(f"  run_bash: {bash_res.strip()}")
+
+        print(f"  Agent stats: {stats.to_dict()}")
