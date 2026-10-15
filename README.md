@@ -122,11 +122,31 @@ python run_eval.py --tasks click-flag-value-type-condition
 
 ## Curated Benchmark Tasks
 
-The harness ships with real historical bug-fix PRs from `pallets/click`:
+The harness ships with a curated suite of **20 verified historical bug-fix tasks** from `pallets/click`, spanning all major subsystems:
 
-1. `click-synopsis-choice-double-brackets` (`762c97e`): Fix double square brackets `[[a|b|c]]...` in usage synopsis for optional arguments whose type already brackets its metavar.
-2. `click-flag-value-type-condition` (`4fd2fea`): Fix condition where `flag_value` is not properly assigned when `is_flag=True` and an explicit `type` is provided.
-3. `click-empty-prompt-suffix-rendering` (`812b800`): Fix output rendering when `click.prompt` or `click.confirm` is called with `prompt_suffix=""`.
+| # | Task ID | Target Area | Description |
+|---|---|---|---|
+| 1 | `click-synopsis-choice-double-brackets` | `core.py` | Avoid double square brackets `[[a\|b\|c]]...` in usage synopsis for optional arguments. |
+| 2 | `click-flag-value-type-condition` | `core.py` | Assign `flag_value` properly when `is_flag=True` and an explicit `type` is supplied. |
+| 3 | `click-style-copy-paste-errors` | `termui.py` | Correct copy-paste errors in `click.style()` ANSI mappings for `overline` and `italic`. |
+| 4 | `click-short-help-abbreviation` | `utils.py` | Cleanly truncate and abbreviate `short_help` without leaving orphaned punctuation. |
+| 5 | `click-sentinel-copy-pickle` | `_utils.py` | Implement `__copy__`, `__deepcopy__`, and `__reduce__` for internal `_Sentinel` objects. |
+| 6 | `click-param-named-help` | `core.py` | Allow user parameters named `help` to parse without collision with built-in help. |
+| 7 | `click-argument-param-collision-warning` | `core.py` | Emit explicit warning when argument names collide with other parameters. |
+| 8 | `click-style-color-validation` | `termui.py` | Validate color arguments in `click.style()` and handle explicit `black` color correctly. |
+| 9 | `click-package-name-resolution` | `decorators.py` | Resolve `package_name` in `version_option` when module name differs from distribution. |
+| 10 | `click-deprecated-label-formatting` | `core.py` | Cleanly format `(Deprecated)` label in option help records. |
+| 11 | `click-fish-multiline-completion` | `shell_completion.py` | Sanitize newlines in option help strings for Fish shell completions. |
+| 12 | `click-parameter-source-eager-callbacks` | `core.py` | Maintain correct `get_parameter_source()` during eager callback execution. |
+| 13 | `click-choice-shell-completion-normalization` | `types.py` | Use `normalize_choice()` during shell autocompletion for case-insensitive `Choice`. |
+| 14 | `click-help-formatter-write-usage` | `formatting.py` | Prevent `HelpFormatter.write_usage()` from emitting spurious trailing characters. |
+| 15 | `click-show-defaults-flag-default-map` | `core.py` | Display default values properly for flags when supplied via `default_map`. |
+| 16 | `click-empty-string-default-option` | `core.py` | Correctly display `""` in default help text when option default is an empty string. |
+| 17 | `click-command-name-suffix-stripping` | `decorators.py` | Strip `_cmd` or `_command` suffixes when auto-generating command names from functions. |
+| 18 | `click-param-type-info-dict-no-name` | `types.py` | Gracefully handle `ParamType.to_info_dict()` for custom types without a `name`. |
+| 19 | `click-is-bool-flag-evaluation` | `core.py` | Ensure `Option.is_bool_flag` is strictly `False` whenever `is_flag=False`. |
+| 20 | `click-progressbar-hidden-bars` | `termui.py` | Prevent unnecessary terminal renders when `click.progressbar(hidden=True)`. |
+
 
 ---
 

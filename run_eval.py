@@ -20,7 +20,7 @@ from task_loader import extract_task_from_commit
 
 REPO_PATH = Path("repos/click")
 
-# Curated benchmark suite from real pallets/click historical PRs
+# Curated benchmark suite of 20 verified tasks from real pallets/click historical PRs
 CLICK_TASKS = [
     {
         "task_id": "click-synopsis-choice-double-brackets",
@@ -41,15 +41,164 @@ CLICK_TASKS = [
         ),
     },
     {
-        "task_id": "click-empty-prompt-suffix-rendering",
-        "fix_commit": "812b800",
+        "task_id": "click-style-copy-paste-errors",
+        "fix_commit": "05b795c",
         "issue": (
-            "When `click.prompt` or `click.confirm` is called with an empty `prompt_suffix=''`, "
-            "trailing spaces are improperly trimmed or appended, causing erroneous output formatting "
-            "between stdout and stderr. Fix prompt rendering when `prompt_suffix` is empty."
+            "In `click.style()`, the ANSI escape code mappings for text formatting styles have "
+            "copy-paste errors for `overline` (which improperly mapped to italic) and `italic` "
+            "(which improperly mapped to dim). Correct the style mapping dictionary to use valid ANSI codes."
+        ),
+    },
+    {
+        "task_id": "click-short-help-abbreviation",
+        "fix_commit": "f67c2bb",
+        "issue": (
+            "In `click.utils.make_default_short_help()`, abbreviations that end right before sentence "
+            "punctuation or exceed `max_len` are not cleanly formatted. Ensure `make_default_short_help()` "
+            "truncates cleanly with an ellipsis without leaving orphaned trailing punctuation."
+        ),
+    },
+    {
+        "task_id": "click-sentinel-copy-pickle",
+        "fix_commit": "f58ca3e",
+        "issue": (
+            "The internal `click._utils._Sentinel` singleton objects do not support `copy.copy()`, "
+            "`copy.deepcopy()`, and `pickle.dumps()`. Implement the required dunder methods "
+            "(`__copy__`, `__deepcopy__`, `__reduce__`) on `_Sentinel` so sentinel members survive serialization."
+        ),
+    },
+    {
+        "task_id": "click-param-named-help",
+        "fix_commit": "b67832c",
+        "issue": (
+            "If a custom command defines an explicit argument or option named `help`, Click's internal "
+            "parsing conflicts with the built-in help option handling. Allow user parameters named `help` "
+            "to parse correctly without being shadowed by default help logic."
+        ),
+    },
+    {
+        "task_id": "click-argument-param-collision-warning",
+        "fix_commit": "3495fba",
+        "issue": (
+            "In `Command._check_multivalue_parameters()`, if an argument name collides with another "
+            "parameter name, emit an explicit user warning rather than failing silently or causing ambiguous parsing."
+        ),
+    },
+    {
+        "task_id": "click-style-color-validation",
+        "fix_commit": "07c909f",
+        "issue": (
+            "`click.style()` allows arbitrary color strings without validating against supported ANSI "
+            "color names, and fails to handle an explicit `black` color argument properly. Validate color names "
+            "and ensure `fg='black'` and `bg='black'` produce valid ANSI escape codes."
+        ),
+    },
+    {
+        "task_id": "click-package-name-resolution",
+        "fix_commit": "bec5928",
+        "issue": (
+            "In `@click.version_option()`, package name resolution fails when the imported module's "
+            "name differs from the top-level distribution package name. Improve `_detect_program_name` to "
+            "correctly resolve package metadata."
+        ),
+    },
+    {
+        "task_id": "click-deprecated-label-formatting",
+        "fix_commit": "82f377c",
+        "issue": (
+            "In `src/click/core.py`, when formatting help records for deprecated commands or options, "
+            "the `(Deprecated)` label formatting is appended without proper spacing or internationalization handling. "
+            "Ensure deprecated labels are formatted cleanly in option help."
+        ),
+    },
+    {
+        "task_id": "click-fish-multiline-completion",
+        "fix_commit": "b7e5fd4",
+        "issue": (
+            "In `src/click/shell_completion.py`, Fish shell completions fail when option help text contains "
+            "newlines, causing invalid syntax in the generated Fish completion script. Sanitize help strings "
+            "by replacing newlines with spaces for Fish completion."
+        ),
+    },
+    {
+        "task_id": "click-parameter-source-eager-callbacks",
+        "fix_commit": "7d05a59",
+        "issue": (
+            "`ctx.get_parameter_source()` returns an incorrect parameter source during eager callback "
+            "execution because the parameter source map is updated after rather than before eager callbacks run. "
+            "Ensure parameter sources are recorded before triggering callbacks."
+        ),
+    },
+    {
+        "task_id": "click-choice-shell-completion-normalization",
+        "fix_commit": "32ae2ac",
+        "issue": (
+            "When generating shell autocompletion for a `click.Choice` parameter with `case_sensitive=False`, "
+            "matching does not respect `normalize_choice()`. Ensure shell completions utilize `Choice.normalize_choice()`."
+        ),
+    },
+    {
+        "task_id": "click-help-formatter-write-usage",
+        "fix_commit": "0551bf5",
+        "issue": (
+            "In `src/click/formatting.py`, `HelpFormatter.write_usage()` emits spurious trailing spaces "
+            "and improper line wrapping when `prefix` or usage pieces are empty. Ensure usage lines are "
+            "cleanly formatted without spurious whitespace."
+        ),
+    },
+    {
+        "task_id": "click-show-defaults-flag-default-map",
+        "fix_commit": "bc16dbf",
+        "issue": (
+            "In `Option.get_help_record()`, when `show_default=True` is used with a flag option and a "
+            "value is supplied via `default_map`, the default value is displayed incorrectly or omitted. "
+            "Ensure default map values are properly formatted for flags."
+        ),
+    },
+    {
+        "task_id": "click-empty-string-default-option",
+        "fix_commit": "61f8101",
+        "issue": (
+            "When an option has `show_default=True` and its default value is the empty string `\"\"`, "
+            "`Option.get_help_record()` omits the default because `if default:` evaluates to False. "
+            "Ensure empty strings are displayed as `\"\"` in default help text."
+        ),
+    },
+    {
+        "task_id": "click-command-name-suffix-stripping",
+        "fix_commit": "1496837",
+        "issue": (
+            "When a command name is auto-generated from a Python function name ending in `_cmd` or `_command`, "
+            "strip the suffix so that `foo_cmd` generates command name `foo` instead of `foo-cmd`."
+        ),
+    },
+    {
+        "task_id": "click-param-type-info-dict-no-name",
+        "fix_commit": "e003331",
+        "issue": (
+            "Calling `ParamType.to_info_dict()` on a custom `ParamType` subclass that does not define a "
+            "`name` attribute raises an `AttributeError`. Ensure `to_info_dict()` handles missing or `None` "
+            "name attributes gracefully."
+        ),
+    },
+    {
+        "task_id": "click-is-bool-flag-evaluation",
+        "fix_commit": "ee56925",
+        "issue": (
+            "In `Option`, `self.is_bool_flag` can evaluate to `True` even when `is_flag=False` if "
+            "`self.default` is a boolean. Ensure `is_bool_flag` is strictly `False` when `is_flag=False`."
+        ),
+    },
+    {
+        "task_id": "click-progressbar-hidden-bars",
+        "fix_commit": "e745081",
+        "issue": (
+            "In `click.progressbar()`, when `hidden=True` is passed or output is not a tty, certain update "
+            "and render calls still execute terminal operations. Ensure hidden progress bars completely skip rendering."
         ),
     },
 ]
+
 
 
 def save_run_scores(
