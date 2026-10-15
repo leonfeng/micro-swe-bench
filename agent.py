@@ -148,7 +148,9 @@ class AgentRunStats:
             "trajectory_recovery": {
                 "repeated_commands_count": self.repeated_commands_count,
             },
+            "trajectory": self.trajectory,
         }
+
 
 
 class WorkspaceTools:
@@ -175,24 +177,75 @@ class WorkspaceTools:
             raise PermissionError(f"Access denied: '{path_str}' is outside workspace root.")
         return resolved
 
-    def read_file(self, path: str, max_lines: int = 500) -> str:
-        """Reads up to max_lines of a file within the workspace."""
+    def read_file(
+        self,
+        path: str,
+        start_line: int = 1,
+        end_line: int | None = None,
+        max_lines: int = 500,
+    ) -> str:
+        """Reads lines from a file with line numbers and optional range selection."""
         try:
             target = self._resolve(path)
             if not target.is_file():
                 self.stats.tool_errors += 1
                 return f"Error: File '{path}' does not exist."
+
             raw_bytes = target.read_bytes()
             self.stats.files_read_count += 1
             self.stats.read_bytes += len(raw_bytes)
+
             lines = raw_bytes.decode(errors="replace").splitlines()
-            if len(lines) > max_lines:
-                preview = "\n".join(lines[:max_lines])
-                return f"{preview}\n\n[Warning: Output truncated at {max_lines} lines. {len(lines)} total lines.]"
-            return "\n".join(lines)
+            total_lines = len(lines)
+
+            start = max(1, start_line)
+            end = min(total_lines, end_line) if end_line is not None else min(total_lines, start + max_lines - 1)
+
+            if start > total_lines:
+                return f"[File '{path}' has {total_lines} lines. start_line {start} is beyond end of file.]"
+
+            selected_lines = lines[start - 1 : end]
+            formatted = [f"{start + i:5d} | {line}" for i, line in enumerate(selected_lines)]
+            output = "\n".join(formatted)
+
+            notice = f"[Lines {start}-{end} of {total_lines} in '{path}']\n"
+            return notice + output
         except Exception as e:
             self.stats.tool_errors += 1
             return f"Error reading file: {e}"
+
+    def edit_file(self, path: str, old_str: str, new_str: str) -> str:
+        """Surgically replaces a unique block of text (old_str) with new_str in a file."""
+        try:
+            target = self._resolve(path)
+            if not target.is_file():
+                self.stats.tool_errors += 1
+                return f"Error: File '{path}' does not exist."
+
+            content = target.read_text(encoding="utf-8", errors="replace")
+            count = content.count(old_str)
+            if count == 0:
+                self.stats.tool_errors += 1
+                return (
+                    f"Error: `old_str` not found in '{path}'. "
+                    "Make sure the text matches exactly, including indentation and newlines."
+                )
+            if count > 1:
+                self.stats.tool_errors += 1
+                return (
+                    f"Error: `old_str` found {count} times in '{path}'. "
+                    "Include more surrounding context to make the target replacement unique."
+                )
+
+            new_content = content.replace(old_str, new_str, 1)
+            target.write_text(new_content, encoding="utf-8")
+
+            self.stats.files_written_count += 1
+            self.stats.written_bytes += len(new_str.encode("utf-8"))
+            return f"Successfully updated '{path}'."
+        except Exception as e:
+            self.stats.tool_errors += 1
+            return f"Error editing file: {e}"
 
     def write_file(self, path: str, content: str) -> str:
         """Overwrites or creates a file with content."""
@@ -249,7 +302,24 @@ class WorkspaceTools:
     def dispatch(self, tool_name: str, args: dict[str, Any]) -> str:
         self.stats.tool_calls_count += 1
         if tool_name == "read_file":
-            return self.read_file(args.get("path", ""))
+            start_line = int(args.get("start_line", args.get("offset", 1)))
+            limit = args.get("limit")
+            end_line = args.get("end_line")
+            if end_line is not None:
+                end_line = int(end_line)
+            elif limit is not None:
+                end_line = start_line + int(limit) - 1
+            return self.read_file(
+                args.get("path", ""),
+                start_line=start_line,
+                end_line=end_line,
+            )
+        elif tool_name == "edit_file":
+            return self.edit_file(
+                args.get("path", ""),
+                args.get("old_str", ""),
+                args.get("new_str", ""),
+            )
         elif tool_name == "write_file":
             return self.write_file(args.get("path", ""), args.get("content", ""))
         elif tool_name == "run_bash":
@@ -268,11 +338,13 @@ AGENT_TOOLS = [
         "type": "function",
         "function": {
             "name": "read_file",
-            "description": "Read the contents of a file at the specified relative path.",
+            "description": "Read file contents with line numbers. You can specify a line range via start_line and end_line.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Relative file path."}
+                    "path": {"type": "string", "description": "Relative file path."},
+                    "start_line": {"type": "integer", "description": "Starting line number (1-indexed). Defaults to 1."},
+                    "end_line": {"type": "integer", "description": "Ending line number (inclusive)."},
                 },
                 "required": ["path"],
             },
@@ -281,8 +353,24 @@ AGENT_TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "edit_file",
+            "description": "Surgically edit a file by replacing a unique block of existing code (old_str) with new code (new_str). Must match indentation and newlines exactly.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Relative file path."},
+                    "old_str": {"type": "string", "description": "The exact existing block of code to replace, including exact whitespace and indentation."},
+                    "new_str": {"type": "string", "description": "The new replacement block of code."},
+                },
+                "required": ["path", "old_str", "new_str"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "write_file",
-            "description": "Write or overwrite a file at the specified relative path with new content.",
+            "description": "Write or overwrite a full file at the specified relative path with new content. Use edit_file instead for editing existing large files.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -297,7 +385,7 @@ AGENT_TOOLS = [
         "type": "function",
         "function": {
             "name": "run_bash",
-            "description": "Execute a shell command within the repository root (e.g. pytest, git status, grep).",
+            "description": "Execute a shell command within the repository root (e.g. pytest, git diff, grep).",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -309,15 +397,15 @@ AGENT_TOOLS = [
     },
 ]
 
-SYSTEM_PROMPT = """You are an expert autonomous software engineer.
-You are tasked with resolving a bug or issue in a codebase.
-You have access to tools to inspect files, write code, and run shell commands (including running tests).
-Work methodically:
-1. Locate the failing tests and inspect the relevant implementation files.
-2. Formulate a targeted fix.
-3. Apply the changes using write_file.
-4. Run the test command via run_bash to verify the fix passes without introducing regressions.
-5. Once verified, respond with a final summary of your changes.
+SYSTEM_PROMPT = """You are an expert autonomous software engineer solving a bug in a codebase.
+You have access to tools to inspect files, edit code, and run shell commands.
+
+Follow this standard workflow:
+1. Run the failing test command using `run_bash` to inspect the exact failure and stack trace.
+2. Use `read_file` with line numbers to examine the relevant source implementation files under `src/`.
+3. Use `edit_file` to make surgical, localized code changes (preserving exact indentation). Do not rewrite entire multi-thousand line files.
+4. Re-run the test command via `run_bash` to verify that the test passes and no regressions are introduced.
+5. Once all tests pass, finish by providing a concise summary of your changes.
 """
 
 
@@ -329,10 +417,11 @@ def make_agent(
     model_name: str,
     base_url: str = "http://localhost:8000/v1",
     api_key: str = "EMPTY",
-    max_turns: int = 15,
+    max_turns: int = 25,
     use_bwrap: bool = True,
     strict_bwrap: bool = False,
 ):
+
     """
     Returns an agent_fn(worktree: Path, issue_text: str) -> AgentRunStats
     compatible with the evaluation harness.

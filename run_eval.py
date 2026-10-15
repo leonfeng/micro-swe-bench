@@ -116,9 +116,10 @@ def main():
     parser.add_argument(
         "--max-turns",
         type=int,
-        default=15,
-        help="Maximum agent turns per task (default: 15)",
+        default=25,
+        help="Maximum agent turns per task (default: 25)",
     )
+
     parser.add_argument(
         "--no-bwrap",
         action="store_true",
