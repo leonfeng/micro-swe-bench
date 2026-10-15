@@ -35,20 +35,18 @@ class EvalResult:
     stderr: str
 
 
-def run_cmd(
-    cmd: list[str],
-    cwd: Path,
-    timeout: int = 60,
-    check: bool = False,
-) -> subprocess.CompletedProcess[str]:
-    """Runs a shell command and captures decoded stdout/stderr."""
+def run_cmd(cmd: list[str], cwd: Path, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    # Force python to load the local worktree source directory
+    env["PYTHONPATH"] = f"{cwd / 'src'}:{env.get('PYTHONPATH', '')}"
+
     return subprocess.run(
         cmd,
         cwd=cwd,
         capture_output=True,
         text=True,
         timeout=timeout,
-        check=check,
+        env=env,
     )
 
 
