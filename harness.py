@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Any, Callable
@@ -135,7 +136,13 @@ def run_eval_task(
 
         # 3. Invoke the Agent
         # Provide the issue text, the failing test command, and guidance to the agent
-        test_cmd_str = " ".join(task.test_command)
+        display_args = ["pytest"]
+        for arg in task.test_command:
+            if arg == sys.executable or arg == "-m" or arg == "pytest":
+                continue
+            display_args.append(arg)
+        test_cmd_str = " ".join(display_args)
+
         prompt = (
             f"Issue to resolve:\n{task.issue_text}\n\n"
             f"A reproduction test has been added to the repository that exposes this issue.\n"

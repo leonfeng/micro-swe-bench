@@ -10,8 +10,10 @@ import dataclasses
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 from typing import Any
 import time
 from openai import OpenAI, APIConnectionError, APITimeoutError
@@ -67,7 +69,10 @@ class BwrapSandbox:
 
     def run(self, command: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
+        venv_bin = str(Path(sys.executable).parent)
+        path_env = f"{venv_bin}:{env.get('PATH', '')}"
         python_path = f"{self.workspace_root / 'src'}:{env.get('PYTHONPATH', '')}"
+        env["PATH"] = path_env
         env["PYTHONPATH"] = python_path
 
         if self.is_functional:
@@ -77,6 +82,7 @@ class BwrapSandbox:
                 "--bind", str(self.workspace_root), str(self.workspace_root),
                 "--dev", "/dev",
                 "--proc", "/proc",
+                "--setenv", "PATH", path_env,
                 "--setenv", "PYTHONPATH", python_path,
                 "--chdir", str(self.workspace_root),
                 "bash", "-c", command,
@@ -266,8 +272,24 @@ class WorkspaceTools:
     def run_bash(self, command: str) -> str:
         """Runs a bash command inside the workspace directory (sandboxed via bwrap when enabled)."""
         clean_cmd = command.strip()
+
+        # Guard against cd outside the workspace root
+        cd_pattern = r'(?:^|[;&|]\s*)cd\s+([^\s;&|]+)'
+        for m in re.finditer(cd_pattern, clean_cmd):
+            raw_target = m.group(1).strip("\"'")
+            target = Path(raw_target)
+            target_path = (self.root / target).resolve() if not target.is_absolute() else target.resolve()
+            if not target_path.is_relative_to(self.root):
+                self.stats.tool_errors += 1
+                return (
+                    f"Error: Changing directory outside the repository root ('{raw_target}') is not allowed.\n"
+                    f"You are already in the repository root. Run commands using relative paths."
+                )
+
+        repeated = False
         if self._last_command is not None and clean_cmd == self._last_command:
             self.stats.repeated_commands_count += 1
+            repeated = True
         self._last_command = clean_cmd
         self.stats.bash_commands_count += 1
 
@@ -276,6 +298,8 @@ class WorkspaceTools:
                 res = self.sandbox.run(command, timeout=self.bash_timeout)
             else:
                 env = os.environ.copy()
+                venv_bin = str(Path(sys.executable).parent)
+                env["PATH"] = f"{venv_bin}:{env.get('PATH', '')}"
                 env["PYTHONPATH"] = f"{self.root / 'src'}:{env.get('PYTHONPATH', '')}"
                 res = subprocess.run(
                     ["bash", "-c", command],
@@ -293,6 +317,8 @@ class WorkspaceTools:
             if not output:
                 output.append("[Command executed with no output]")
             output.append(f"[Exit code: {res.returncode}]")
+            if repeated and self.stats.repeated_commands_count >= 2:
+                output.append("\n[Notice: This command was repeated with identical output. Please inspect the code or test a different approach.]")
             return "\n".join(output)
         except subprocess.TimeoutExpired:
             self.stats.tool_errors += 1
@@ -402,8 +428,13 @@ AGENT_TOOLS = [
 SYSTEM_PROMPT = """You are an expert autonomous software engineer solving a bug in a codebase.
 You have access to tools to inspect files, edit code, and run shell commands.
 
+IMPORTANT ENVIRONMENT GUIDELINES:
+- You are ALREADY located at the repository root. All relative paths (e.g., `src/`, `tests/`) resolve correctly from here.
+- Do NOT use `cd` to navigate to parent directories or absolute host paths.
+- Always run commands and access files using relative paths from the repository root.
+
 Follow this standard workflow:
-1. Run the failing test command using `run_bash` to inspect the exact failure and stack trace.
+1. Run the failing test command using `run_bash` (e.g. `pytest -q ...`) to inspect the exact failure and stack trace.
 2. Use `read_file` with line numbers to examine the relevant source implementation files under `src/`.
 3. Use `edit_file` to make surgical, localized code changes (preserving exact indentation). Do not rewrite entire multi-thousand line files.
 4. Re-run the test command via `run_bash` to verify that the test passes and no regressions are introduced.
@@ -422,13 +453,14 @@ def make_agent(
     max_turns: int = 25,
     use_bwrap: bool = True,
     strict_bwrap: bool = False,
-    timeout: float = 300.0,
+    timeout: float = 180.0,
 ):
     """
     Returns an agent_fn(worktree: Path, issue_text: str) -> AgentRunStats
     compatible with the evaluation harness.
     """
-    client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=3)
+    # max_retries=0 avoids multiplying httpx internal retries with our outer retry loop
+    client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=0)
 
     def agent_fn(worktree: Path, issue_text: str) -> AgentRunStats:
         stats = AgentRunStats()

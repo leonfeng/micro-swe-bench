@@ -272,8 +272,8 @@ def main():
     parser.add_argument(
         "--timeout",
         type=float,
-        default=float(os.getenv("OPENAI_TIMEOUT", "300.0")),
-        help="Timeout in seconds for model API completions (default: $OPENAI_TIMEOUT or 300.0)",
+        default=float(os.getenv("OPENAI_TIMEOUT", "180.0")),
+        help="Timeout in seconds for model API completions (default: $OPENAI_TIMEOUT or 180.0)",
     )
     parser.add_argument(
         "--resume",
