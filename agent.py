@@ -17,6 +17,7 @@ import sys
 from typing import Any
 import time
 from openai import OpenAI, APIConnectionError, APITimeoutError
+from clef import ClefClient, ClefBiasMetrics
 
 
 
@@ -122,6 +123,7 @@ class AgentRunStats:
     read_bytes: int = 0
     written_bytes: int = 0
     repeated_commands_count: int = 0
+    clef_bias_metrics: ClefBiasMetrics = dataclasses.field(default_factory=ClefBiasMetrics)
     trajectory: list[dict[str, Any]] = dataclasses.field(default_factory=list)
 
     @property
@@ -156,6 +158,7 @@ class AgentRunStats:
             "trajectory_recovery": {
                 "repeated_commands_count": self.repeated_commands_count,
             },
+            "clef_bias_metrics": self.clef_bias_metrics.to_dict(),
             "trajectory": self.trajectory,
         }
 
@@ -171,6 +174,8 @@ class WorkspaceTools:
         use_bwrap: bool = True,
         strict_bwrap: bool = False,
         stats: AgentRunStats | None = None,
+        clef_client: ClefClient | None = None,
+        require_clef_decisions: bool = False,
     ):
         self.root = root.resolve()
         self.bash_timeout = bash_timeout
@@ -178,6 +183,9 @@ class WorkspaceTools:
         self.use_bwrap = use_bwrap
         self.sandbox = BwrapSandbox(self.root, strict=strict_bwrap) if use_bwrap else None
         self._last_command: str | None = None
+        self.clef_client = clef_client
+        self.require_clef_decisions = require_clef_decisions and (clef_client is not None)
+        self._clef_consulted = False
 
     def _resolve(self, path_str: str) -> Path:
         resolved = (self.root / path_str).resolve()
@@ -224,6 +232,13 @@ class WorkspaceTools:
 
     def edit_file(self, path: str, old_str: str, new_str: str) -> str:
         """Surgically replaces a unique block of text (old_str) with new_str in a file."""
+        if self.require_clef_decisions and not self._clef_consulted:
+            self.stats.invalid_tool_calls += 1
+            return (
+                "Policy violation: You must consult Clef Flash via 'system_one' to evaluate your candidate fix strategy "
+                "and select the best approach before modifying code. Please call 'system_one' with candidate choices."
+            )
+
         try:
             target = self._resolve(path)
             if not target.is_file():
@@ -257,6 +272,13 @@ class WorkspaceTools:
 
     def write_file(self, path: str, content: str) -> str:
         """Overwrites or creates a file with content."""
+        if self.require_clef_decisions and not self._clef_consulted:
+            self.stats.invalid_tool_calls += 1
+            return (
+                "Policy violation: You must consult Clef Flash via 'system_one' to evaluate your candidate fix strategy "
+                "and select the best approach before modifying code. Please call 'system_one' with candidate choices."
+            )
+
         try:
             target = self._resolve(path)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -327,6 +349,44 @@ class WorkspaceTools:
             self.stats.tool_errors += 1
             return f"Error running bash command: {e}"
 
+    def system_one(self, state: Any, questions: dict[str, Any]) -> str:
+        """Executes a bounded decision on Clef Flash and tracks cognitive bias metrics."""
+        if not self.clef_client:
+            return "Error: Clef Flash (System 1) is not configured in this agent environment."
+
+        self.stats.clef_bias_metrics.total_calls += 1
+        self._clef_consulted = True
+        try:
+            resp = self.clef_client.evaluate(state, questions)
+            biases = self.clef_client.probe_cognitive_biases(state, questions, resp)
+            for bias_type, q_name, detail in biases:
+                self.stats.clef_bias_metrics.record_bias(bias_type, q_name, detail)
+
+            answers = resp.get("answers", {})
+            out = ["Clef Flash (System 1) Decision Result:"]
+            for q_name, q_ans in answers.items():
+                q_type = q_ans.get("type")
+                if q_type == "choice":
+                    out.append(f"  • [{q_name}] Pick: {q_ans.get('choice')} (Confidence: {q_ans.get('confidence', 0):.2%})")
+                    probs = q_ans.get("probabilities", {})
+                    if probs:
+                        prob_strs = [f"{k}={v:.2%}" for k, v in probs.items()]
+                        out.append(f"    Probabilities: {', '.join(prob_strs)}")
+                elif q_type == "noul":
+                    out.append(f"  • [{q_name}] Yes Probability: {q_ans.get('probability', 0):.2%}")
+                elif q_type == "score":
+                    out.append(f"  • [{q_name}] Score: {q_ans.get('score')} (Confidence: {q_ans.get('confidence', 0):.2%})")
+
+            if biases:
+                out.append("\n[System 1 Metacognitive Notice]")
+                for b_type, b_q, b_detail in biases:
+                    out.append(f"  Notice ({b_type}): {b_detail}")
+
+            return "\n".join(out)
+        except Exception as e:
+            self.stats.tool_errors += 1
+            return f"Error executing System 1 decision on Clef Flash: {e}"
+
     def dispatch(self, tool_name: str, args: dict[str, Any]) -> str:
         self.stats.tool_calls_count += 1
         if tool_name == "read_file":
@@ -352,6 +412,12 @@ class WorkspaceTools:
             return self.write_file(args.get("path", ""), args.get("content", ""))
         elif tool_name == "run_bash":
             return self.run_bash(args.get("command", ""))
+        elif tool_name == "system_one":
+            state = args.get("state", "")
+            questions = args.get("questions") or args.get("question") or {}
+            if not isinstance(questions, dict):
+                questions = {"decision": questions}
+            return self.system_one(state, questions)
         self.stats.invalid_tool_calls += 1
         self.stats.tool_errors += 1
         return f"Error: Unknown tool '{tool_name}'."
@@ -425,6 +491,36 @@ AGENT_TOOLS = [
     },
 ]
 
+SYSTEM_ONE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "system_one",
+        "description": (
+            "Consult Clef Flash (System 1 fast decision maker) to make a bounded choice, evaluate likelihood (noul), "
+            "or score an approach. Use this tool for ALL decision making (triage, selecting candidate files or "
+            "functions to edit, picking between alternative fix strategies, or validating if tests have resolved the issue). "
+            "The model takes a 'state' (evidence/code context) and 'questions' dictionary."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": "string",
+                    "description": "Evidence, context, or test error details against which the questions are evaluated."
+                },
+                "questions": {
+                    "type": "object",
+                    "description": (
+                        "Dictionary of named decision questions. Each question must specify 'type' ('choice', 'noul', or 'score'), "
+                        "'instructions' (the question prompt), and 'criteria' (candidate options for choice, or scale levels for score)."
+                    )
+                }
+            },
+            "required": ["state", "questions"]
+        }
+    }
+}
+
 SYSTEM_PROMPT = """You are an expert autonomous software engineer solving a bug in a codebase.
 You have access to tools to inspect files, edit code, and run shell commands.
 
@@ -441,6 +537,34 @@ Follow this standard workflow:
 5. Once all tests pass, finish by providing a concise summary of your changes.
 """
 
+SYSTEM_PROMPT_CLEF = """You are an expert autonomous software engineer solving a bug in a codebase.
+You operate as a dual-process system (System 1 + System 2):
+- You (Qwen) are System 2: responsible for code inspection, file editing, bash command execution, and deep synthesis.
+- Clef Flash is System 1: a fast, calibrated decision-making model accessible via the `system_one` tool.
+
+MANDATORY DECISION POLICY:
+You MUST delegate bounded decisions to Clef Flash via `system_one` at every stage:
+1. Triage: After running the failing reproduction test, call `system_one` to decide which component/function is the likely culprit.
+2. Strategy Selection: Before modifying any code, you MUST call `system_one` with candidate fix approaches (as a `choice` question) to pick the winning strategy. Code edits without prior Clef Flash consultation will be rejected.
+3. Verification: After re-running the test, call `system_one` to judge whether the fix is robust, complete, and free of regressions.
+
+Never bypass Clef Flash by deciding unilaterally from internal priors. Always consult Clef Flash for choices and likelihoods.
+
+ENVIRONMENT GUIDELINES:
+- You are ALREADY located at the repository root. All relative paths (e.g., `src/`, `tests/`) resolve correctly from here.
+- Do NOT use `cd` to navigate to parent directories or absolute host paths.
+- Always run commands and access files using relative paths from the repository root.
+
+Follow this standard workflow:
+1. Run the failing test command using `run_bash` (e.g. `pytest -q ...`) to inspect the failure output.
+2. Consult `system_one` on the triage/focus area.
+3. Use `read_file` with line numbers to examine the relevant source implementation files under `src/`.
+4. Formulate candidate fix strategies and consult `system_one` to select the best approach.
+5. Use `edit_file` to apply the surgical code change selected by Clef Flash.
+6. Re-run the test command via `run_bash` to verify that all tests pass.
+7. Consult `system_one` to verify fix completion, then summarize your changes.
+"""
+
 
 # =====================================================================
 # 3. Multi-Turn Agent Loop
@@ -454,6 +578,9 @@ def make_agent(
     use_bwrap: bool = True,
     strict_bwrap: bool = False,
     timeout: float = 180.0,
+    agent_config: str = "qwen-alone",
+    clef_url: str = "http://0.0.0.0:8000/v1/systemone",
+    require_clef_decisions: bool = True,
 ):
     """
     Returns an agent_fn(worktree: Path, issue_text: str) -> AgentRunStats
@@ -462,6 +589,13 @@ def make_agent(
     # max_retries=0 avoids multiplying httpx internal retries with our outer retry loop
     client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=0)
 
+    clef_client = None
+    if agent_config == "qwen-clef":
+        clef_client = ClefClient(base_url=clef_url)
+
+    available_tools = AGENT_TOOLS + [SYSTEM_ONE_TOOL] if clef_client else AGENT_TOOLS
+    system_prompt = SYSTEM_PROMPT_CLEF if clef_client else SYSTEM_PROMPT
+
     def agent_fn(worktree: Path, issue_text: str) -> AgentRunStats:
         stats = AgentRunStats()
         tools = WorkspaceTools(
@@ -469,9 +603,11 @@ def make_agent(
             use_bwrap=use_bwrap,
             strict_bwrap=strict_bwrap,
             stats=stats,
+            clef_client=clef_client,
+            require_clef_decisions=require_clef_decisions,
         )
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": f"Issue to resolve:\n\n{issue_text}"},
         ]
 
@@ -485,7 +621,7 @@ def make_agent(
                     response = client.chat.completions.create(
                         model=model_name,
                         messages=messages,
-                        tools=AGENT_TOOLS,
+                        tools=available_tools,
                         tool_choice="auto",
                         temperature=0.0,
                     )
@@ -506,7 +642,6 @@ def make_agent(
             if response is None:
                 break
 
-
             # Record token usage
             if response.usage:
                 stats.prompt_tokens += response.usage.prompt_tokens or 0
@@ -519,8 +654,17 @@ def make_agent(
             messages.append(msg_dict)
             stats.trajectory.append({"turn": turn, "message": msg_dict})
 
-            # If no tools are called, the agent has finished its work or responded with text
+            # If no tools are called, check if the agent attempted to finish without consulting Clef
             if not message.tool_calls:
+                if clef_client and require_clef_decisions and not tools._clef_consulted:
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "Policy requirement: You have not consulted Clef Flash yet. "
+                            "You must call 'system_one' to evaluate your decision and verify your solution before concluding."
+                        ),
+                    })
+                    continue
                 break
 
             # Execute tool calls

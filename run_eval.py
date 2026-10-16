@@ -239,6 +239,19 @@ def print_summary_table(run_data: dict) -> None:
         duration = f"{task.get('duration_seconds', 0.0):.1f}s"
         print(f"{task['task_id']:<42} {baseline_str:<10} {status_str:<10} {str(turns):<7} {duration:<7}")
 
+    clef_sum = summary.get("clef_bias_summary")
+    if clef_sum and clef_sum.get("total_calls", 0) > 0:
+        print("-" * 78)
+        calls = clef_sum["total_calls"]
+        biases = clef_sum["total_biases_detected"]
+        rate = clef_sum["bias_lapse_rate"] * 100
+        print(f"CLEF FLASH (SYSTEM 1) DECISION & COGNITIVE BIAS REPORT")
+        print(f"Decisions: {calls} | Biases Detected: {biases} (Lapse Rate: {rate:.1f}%)")
+        print(f"  • Anchoring Bias / Primacy Effect : {clef_sum.get('anchoring_bias_count', 0)}")
+        print(f"  • Framing Effect                  : {clef_sum.get('framing_bias_count', 0)}")
+        print(f"  • Overconfidence Effect           : {clef_sum.get('overconfidence_count', 0)}")
+        print(f"  • Attribute Substitution          : {clef_sum.get('attribute_substitution_count', 0)}")
+
     print("=" * 78)
 
 
@@ -306,11 +319,43 @@ def main():
         help="Comma-separated list of task IDs to run, or 'all'",
     )
     parser.add_argument(
+        "--agent-config",
+        choices=["qwen-alone", "qwen-clef"],
+        default=os.getenv("AGENT_CONFIG", "qwen-clef"),
+        help="Agent configuration to evaluate: 'qwen-alone' or 'qwen-clef' (default: $AGENT_CONFIG or qwen-clef)",
+    )
+    parser.add_argument(
+        "--clef-url",
+        type=str,
+        default=os.getenv("CLEF_URL", "http://0.0.0.0:8000/v1/systemone"),
+        help="Clef Flash SystemOne endpoint (default: $CLEF_URL or http://0.0.0.0:8000/v1/systemone)",
+    )
+    parser.add_argument(
+        "--compare",
+        nargs="*",
+        default=None,
+        help="Compare evaluation runs. Pass two run JSON paths or leave blank to compare latest runs.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Run baseline verification only without calling the LLM",
     )
     args = parser.parse_args()
+
+    # Handle --compare mode if requested
+    if args.compare is not None:
+        from compare_evals import compare_runs
+        if len(args.compare) >= 2:
+            compare_runs([args.compare[0]], [args.compare[1]])
+        else:
+            runs_dir = Path(args.output_dir)
+            all_json = sorted(runs_dir.glob("run_*.json"))
+            if len(all_json) >= 2:
+                compare_runs([str(all_json[-2])], [str(all_json[-1])])
+            else:
+                print("Error: Need at least two runs to compare.")
+        return
 
     if not REPO_PATH.exists():
         print(f"Error: Target repository {REPO_PATH} does not exist.")
@@ -358,10 +403,30 @@ def main():
         )
         avg_turns = total_turns / max(total_tasks, 1)
 
+        clef_calls = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("total_calls", 0) for r in results)
+        anchoring_cnt = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("anchoring_bias_count", 0) for r in results)
+        framing_cnt = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("framing_bias_count", 0) for r in results)
+        overconf_cnt = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("overconfidence_count", 0) for r in results)
+        attr_sub_cnt = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("attribute_substitution_count", 0) for r in results)
+        total_biases = anchoring_cnt + framing_cnt + overconf_cnt + attr_sub_cnt
+        bias_lapse_rate = round(total_biases / max(clef_calls, 1), 3)
+
+        clef_bias_summary = {
+            "total_calls": clef_calls,
+            "total_biases_detected": total_biases,
+            "bias_lapse_rate": bias_lapse_rate,
+            "anchoring_bias_count": anchoring_cnt,
+            "framing_bias_count": framing_cnt,
+            "overconfidence_count": overconf_cnt,
+            "attribute_substitution_count": attr_sub_cnt,
+        }
+
         return {
             "run_id": run_id,
             "timestamp": datetime.datetime.now().isoformat(),
             "model": args.model,
+            "agent_config": args.agent_config,
+            "clef_url": args.clef_url if args.agent_config == "qwen-clef" else None,
             "base_url": args.base_url,
             "bwrap_enabled": not args.no_bwrap,
             "summary": {
@@ -371,6 +436,7 @@ def main():
                 "avg_turns": round(avg_turns, 2),
                 "total_tokens": total_tokens,
                 "total_duration_seconds": round(total_duration, 2),
+                "clef_bias_summary": clef_bias_summary if (args.agent_config == "qwen-clef" or clef_calls > 0) else None,
             },
             "tasks": results,
         }
@@ -386,10 +452,16 @@ def main():
             use_bwrap=not args.no_bwrap,
             strict_bwrap=args.strict_bwrap,
             timeout=args.timeout,
+            agent_config=args.agent_config,
+            clef_url=args.clef_url,
         )
 
     print(f"\n[Mini SWE-bench] Starting Run ID: {run_id}")
-    print(f"Model: {args.model} | Endpoint: {args.base_url} | Request Timeout: {args.timeout}s")
+    config_label = "Qwen + Clef Flash (System 1/2)" if args.agent_config == "qwen-clef" else "Qwen Alone"
+    print(f"Configuration: {config_label} | Model: {args.model}")
+    print(f"Reasoning Endpoint: {args.base_url} | Request Timeout: {args.timeout}s")
+    if args.agent_config == "qwen-clef":
+        print(f"Clef Flash Endpoint: {args.clef_url}")
     print(f"Sandbox: {'Disabled' if args.no_bwrap else 'Bubblewrap (bwrap)'} | Tasks: {len(selected_tasks)}")
 
     for spec in selected_tasks:
