@@ -13,7 +13,9 @@ from pathlib import Path
 import shutil
 import subprocess
 from typing import Any
-from openai import OpenAI
+import time
+from openai import OpenAI, APIConnectionError, APITimeoutError
+
 
 
 # =====================================================================
@@ -420,13 +422,13 @@ def make_agent(
     max_turns: int = 25,
     use_bwrap: bool = True,
     strict_bwrap: bool = False,
+    timeout: float = 300.0,
 ):
-
     """
     Returns an agent_fn(worktree: Path, issue_text: str) -> AgentRunStats
     compatible with the evaluation harness.
     """
-    client = OpenAI(base_url=base_url, api_key=api_key)
+    client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=3)
 
     def agent_fn(worktree: Path, issue_text: str) -> AgentRunStats:
         stats = AgentRunStats()
@@ -443,13 +445,35 @@ def make_agent(
 
         for turn in range(1, max_turns + 1):
             stats.total_turns = turn
-            response = client.chat.completions.create(
-                model=model_name,
-                messages=messages,
-                tools=AGENT_TOOLS,
-                tool_choice="auto",
-                temperature=0.0,
-            )
+
+            # Robust LLM call with retry on network/read timeout
+            response = None
+            for attempt in range(1, 4):
+                try:
+                    response = client.chat.completions.create(
+                        model=model_name,
+                        messages=messages,
+                        tools=AGENT_TOOLS,
+                        tool_choice="auto",
+                        temperature=0.0,
+                    )
+                    break
+                except (APITimeoutError, APIConnectionError) as net_err:
+                    print(
+                        f"[Agent Warning] Turn {turn} LLM request failed ({type(net_err).__name__}: {net_err}). Attempt {attempt}/3.",
+                        flush=True,
+                    )
+                    if attempt == 3:
+                        stats.tool_errors += 1
+                        stats.trajectory.append(
+                            {"turn": turn, "error": f"LLM call timed out or failed after 3 attempts: {net_err}"}
+                        )
+                        return stats
+                    time.sleep(2 ** attempt)
+
+            if response is None:
+                break
+
 
             # Record token usage
             if response.usage:

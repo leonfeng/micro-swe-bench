@@ -270,6 +270,20 @@ def main():
     )
 
     parser.add_argument(
+        "--timeout",
+        type=float,
+        default=float(os.getenv("OPENAI_TIMEOUT", "300.0")),
+        help="Timeout in seconds for model API completions (default: $OPENAI_TIMEOUT or 300.0)",
+    )
+    parser.add_argument(
+        "--resume",
+        type=str,
+        nargs="?",
+        const="latest",
+        default=None,
+        help="Resume an evaluation run from existing results (path to run JSON file, or 'latest')",
+    )
+    parser.add_argument(
         "--no-bwrap",
         action="store_true",
         help="Disable Bubblewrap sandbox containment",
@@ -314,6 +328,52 @@ def main():
     run_id = str(uuid.uuid4())
     start_time = time.time()
     results: list[dict] = []
+    completed_task_ids: set[str] = set()
+
+    # Handle resume functionality
+    if args.resume:
+        resume_file = args.output_dir / "latest.json" if args.resume == "latest" else Path(args.resume)
+        if resume_file.exists():
+            try:
+                with open(resume_file, "r", encoding="utf-8") as f:
+                    prev_data = json.load(f)
+                run_id = prev_data.get("run_id", run_id)
+                results = prev_data.get("tasks", [])
+                completed_task_ids = {t["task_id"] for t in results if t.get("resolved") or not t.get("scores", {}).get("error")}
+                print(f"[Resume] Resuming run {run_id}. Found {len(completed_task_ids)} previously evaluated tasks.")
+            except Exception as e:
+                print(f"[Resume Warning] Could not parse resume file {resume_file}: {e}")
+
+    def build_current_record() -> dict:
+        total_duration = time.time() - start_time
+        total_tasks = len(results)
+        resolved_count = sum(1 for r in results if r.get("resolved"))
+        pass_at_1 = resolved_count / max(total_tasks, 1)
+
+        total_tokens = sum(
+            r.get("scores", {}).get("tokens", {}).get("total_tokens", 0) for r in results
+        )
+        total_turns = sum(
+            r.get("scores", {}).get("total_turns", 0) for r in results
+        )
+        avg_turns = total_turns / max(total_tasks, 1)
+
+        return {
+            "run_id": run_id,
+            "timestamp": datetime.datetime.now().isoformat(),
+            "model": args.model,
+            "base_url": args.base_url,
+            "bwrap_enabled": not args.no_bwrap,
+            "summary": {
+                "total_tasks": total_tasks,
+                "resolved_tasks": resolved_count,
+                "pass_at_1": pass_at_1,
+                "avg_turns": round(avg_turns, 2),
+                "total_tokens": total_tokens,
+                "total_duration_seconds": round(total_duration, 2),
+            },
+            "tasks": results,
+        }
 
     if args.dry_run:
         agent_fn = lambda worktree, issue: None
@@ -325,73 +385,79 @@ def main():
             max_turns=args.max_turns,
             use_bwrap=not args.no_bwrap,
             strict_bwrap=args.strict_bwrap,
+            timeout=args.timeout,
         )
 
     print(f"\n[Mini SWE-bench] Starting Run ID: {run_id}")
-    print(f"Model: {args.model} | Endpoint: {args.base_url}")
+    print(f"Model: {args.model} | Endpoint: {args.base_url} | Request Timeout: {args.timeout}s")
     print(f"Sandbox: {'Disabled' if args.no_bwrap else 'Bubblewrap (bwrap)'} | Tasks: {len(selected_tasks)}")
 
     for spec in selected_tasks:
-        print(f"\n--- Loading Task: {spec['task_id']} (Commit: {spec['fix_commit']}) ---")
-        task = extract_task_from_commit(
-            repo_path=REPO_PATH,
-            fix_commit=spec["fix_commit"],
-            task_id=spec["task_id"],
-            issue_description=spec["issue"],
-        )
+        task_id = spec["task_id"]
+        if task_id in completed_task_ids:
+            print(f"\n--- Skipping Task: {task_id} (already evaluated) ---")
+            continue
 
-        res: EvalResult = run_eval_task(task, agent_fn)
+        print(f"\n--- Loading Task: {task_id} (Commit: {spec['fix_commit']}) ---")
+        task_start = time.time()
+        try:
+            task = extract_task_from_commit(
+                repo_path=REPO_PATH,
+                fix_commit=spec["fix_commit"],
+                task_id=spec["task_id"],
+                issue_description=spec["issue"],
+            )
 
-        status = "RESOLVED" if res.resolved else "UNRESOLVED"
-        print(f"Task: {res.task_id} -> Baseline Failed: {res.baseline_failed} | Result: {status} ({res.duration_seconds}s)")
-        if not res.resolved and res.stderr:
-            print("Target Test Stderr snippet:\n", res.stderr[:300].strip())
+            res: EvalResult = run_eval_task(task, agent_fn)
 
-        results.append({
-            "task_id": res.task_id,
-            "baseline_failed": res.baseline_failed,
-            "resolved": res.resolved,
-            "duration_seconds": res.duration_seconds,
-            "scores": res.scores,
-            "agent_patch": res.agent_patch,
-            "stdout": res.stdout,
-            "stderr": res.stderr,
-        })
+            status = "RESOLVED" if res.resolved else "UNRESOLVED"
+            print(f"Task: {res.task_id} -> Baseline Failed: {res.baseline_failed} | Result: {status} ({res.duration_seconds}s)")
+            if not res.resolved and res.stderr:
+                print("Target Test Stderr snippet:\n", res.stderr[:300].strip())
 
-    total_duration = time.time() - start_time
-    total_tasks = len(results)
-    resolved_count = sum(1 for r in results if r["resolved"])
-    pass_at_1 = resolved_count / max(total_tasks, 1)
+            task_record = {
+                "task_id": res.task_id,
+                "baseline_failed": res.baseline_failed,
+                "resolved": res.resolved,
+                "duration_seconds": res.duration_seconds,
+                "scores": res.scores,
+                "agent_patch": res.agent_patch,
+                "stdout": res.stdout,
+                "stderr": res.stderr,
+            }
+        except Exception as err:
+            import traceback
+            tb = traceback.format_exc()
+            duration = round(time.time() - task_start, 2)
+            print(f"[ERROR] Task {task_id} failed with unhandled exception: {err}")
+            task_record = {
+                "task_id": task_id,
+                "baseline_failed": True,
+                "resolved": False,
+                "duration_seconds": duration,
+                "scores": {
+                    "task_id": task_id,
+                    "baseline_failed": True,
+                    "resolved": False,
+                    "duration_seconds": duration,
+                    "error": str(err),
+                },
+                "agent_patch": "",
+                "stdout": "",
+                "stderr": f"Unhandled harness exception:\n{tb}",
+            }
 
-    # Aggregate token spend and turns
-    total_tokens = sum(
-        r.get("scores", {}).get("tokens", {}).get("total_tokens", 0) for r in results
-    )
-    total_turns = sum(
-        r.get("scores", {}).get("total_turns", 0) for r in results
-    )
-    avg_turns = total_turns / max(total_tasks, 1)
+        results.append(task_record)
+        completed_task_ids.add(task_id)
 
-    run_record = {
-        "run_id": run_id,
-        "timestamp": datetime.datetime.now().isoformat(),
-        "model": args.model,
-        "base_url": args.base_url,
-        "bwrap_enabled": not args.no_bwrap,
-        "summary": {
-            "total_tasks": total_tasks,
-            "resolved_tasks": resolved_count,
-            "pass_at_1": pass_at_1,
-            "avg_turns": round(avg_turns, 2),
-            "total_tokens": total_tokens,
-            "total_duration_seconds": round(total_duration, 2),
-        },
-        "tasks": results,
-    }
+        # Incrementally persist after EVERY single task so progress is never lost
+        current_record = build_current_record()
+        saved_file = save_run_scores(args.output_dir, current_record)
+        print(f"[Persisted] Progress saved to {saved_file}")
 
-    saved_path = save_run_scores(args.output_dir, run_record)
-    print_summary_table(run_record)
-    print(f"\nRun scores saved to: {saved_path}")
+    final_record = build_current_record()
+    print_summary_table(final_record)
+    print(f"\nEvaluation complete. Full run scores saved to: {args.output_dir / 'latest.json'}")
 
 
 if __name__ == "__main__":
