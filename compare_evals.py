@@ -38,6 +38,44 @@ def classify_run_config(data: dict[str, Any]) -> str:
     return "qwen-alone"
 
 
+def find_runs_by_query(
+    runs_dir: Path,
+    model_or_config: str | None = None,
+    min_tasks: int = 10,
+    suite: str | None = None,
+) -> list[tuple[Path, dict[str, Any]]]:
+    """
+    Scans runs_dir, groups files by run_id (taking the final state for each run),
+    and filters runs matching a model/config query and suite.
+    """
+    runs_by_id: dict[str, tuple[Path, dict[str, Any]]] = {}
+
+    for path in sorted(runs_dir.glob("run_*.json")):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            rid = data.get("run_id")
+            tasks = data.get("tasks", [])
+            if not rid or len(tasks) < min_tasks:
+                continue
+            if suite and data.get("suite") != suite:
+                continue
+            if model_or_config:
+                m = (data.get("model") or "").lower()
+                c = (data.get("agent_config") or "").lower()
+                q = model_or_config.lower()
+                if q not in m and q not in c:
+                    continue
+
+            # Keep the latest / most complete file for this run_id
+            if rid not in runs_by_id or len(tasks) >= len(runs_by_id[rid][1].get("tasks", [])):
+                runs_by_id[rid] = (path, data)
+        except Exception:
+            continue
+
+    return sorted(runs_by_id.values(), key=lambda item: item[0].name)
+
+
 def find_full_runs(
     runs_dir: Path,
     min_tasks: int = 10,
@@ -285,16 +323,34 @@ def main():
         help="Select the last N full runs for baseline and paired configurations (e.g. -n 3).",
     )
     parser.add_argument(
+        "--model-a",
+        type=str,
+        default=None,
+        help="Model or config name filter for group A (e.g. 'deepseek-v4-flash').",
+    )
+    parser.add_argument(
+        "--model-b",
+        type=str,
+        default=None,
+        help="Model or config name filter for group B (e.g. 'nemotron-3.5-super-vl').",
+    )
+    parser.add_argument(
+        "--suite",
+        type=str,
+        default=None,
+        help="Benchmark suite filter (e.g. 'hard' or 'standard').",
+    )
+    parser.add_argument(
         "--baseline",
         nargs="*",
         default=None,
-        help="One or more baseline run JSON files (Qwen alone). Optional.",
+        help="One or more baseline run JSON files (Group A). Optional.",
     )
     parser.add_argument(
         "--paired",
         nargs="*",
         default=None,
-        help="One or more paired run JSON files (Clef Flash + Qwen). Optional.",
+        help="One or more paired run JSON files (Group B). Optional.",
     )
     parser.add_argument(
         "--runs-dir",
@@ -317,15 +373,29 @@ def main():
         baseline_files = [args.runs[0]]
         paired_files = [args.runs[1]]
 
-    # 2. If either baseline or paired is not specified, auto-discover full runs
+    # 2. If model-a and model-b are provided, filter by model query
+    n = args.last_n if args.last_n is not None else 1
+    if args.model_a or args.model_b:
+        if args.model_a and not baseline_files:
+            runs_a = find_runs_by_query(args.runs_dir, args.model_a, suite=args.suite)
+            if not runs_a:
+                print(f"Error: No full runs found matching model-a '{args.model_a}'.")
+                return
+            baseline_files = [p for p, _ in runs_a[-n:]]
+        if args.model_b and not paired_files:
+            runs_b = find_runs_by_query(args.runs_dir, args.model_b, suite=args.suite)
+            if not runs_b:
+                print(f"Error: No full runs found matching model-b '{args.model_b}'.")
+                return
+            paired_files = [p for p, _ in runs_b[-n:]]
+
+    # 3. If either baseline or paired is not specified, auto-discover full runs
     if not baseline_files or not paired_files:
         full_alone, full_clef = find_full_runs(args.runs_dir)
 
         if not full_alone and not full_clef:
             print(f"Error: No full evaluation runs found in {args.runs_dir}.")
             return
-
-        n = args.last_n if args.last_n is not None else 1
 
         if not baseline_files:
             if not full_alone:
