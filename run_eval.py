@@ -417,9 +417,9 @@ def main():
     )
     parser.add_argument(
         "--agent-config",
-        choices=["qwen-alone", "qwen-clef", "ds4-alone", "solo"],
-        default=os.getenv("AGENT_CONFIG", "ds4-alone"),
-        help="Agent configuration to evaluate: 'qwen-alone', 'qwen-clef', 'ds4-alone', or 'solo' (default: $AGENT_CONFIG or ds4-alone)",
+        choices=["qwen-alone", "qwen-clef", "ds4-alone", "nemotron-alone", "solo"],
+        default=os.getenv("AGENT_CONFIG", "nemotron-alone"),
+        help="Agent configuration to evaluate: 'qwen-alone', 'qwen-clef', 'ds4-alone', 'nemotron-alone', or 'solo'",
     )
     parser.add_argument(
         "--clef-url",
@@ -561,6 +561,8 @@ def main():
         config_label = "Qwen + Clef Flash (System 1/2)"
     elif args.agent_config == "ds4-alone":
         config_label = "DeepSeek V4 Flash Solo"
+    elif args.agent_config == "nemotron-alone":
+        config_label = "Nemotron 3.5 Super VL Solo"
     elif args.agent_config == "qwen-alone":
         config_label = "Qwen Alone"
     else:

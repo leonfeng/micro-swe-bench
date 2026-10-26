@@ -82,10 +82,10 @@ def find_full_runs(
 def compare_runs(
     run_a_inputs: list[Path | str | dict[str, Any]],
     run_b_inputs: list[Path | str | dict[str, Any]],
-    label_a: str = "Qwen Alone",
-    label_b: str = "Clef Flash + Qwen",
+    label_a: str | None = None,
+    label_b: str | None = None,
 ) -> None:
-    """Compares baseline runs against paired (Clef + Qwen) runs."""
+    """Compares two sets of evaluation runs."""
     runs_a = [r if isinstance(r, dict) else load_run(r) for r in run_a_inputs]
     runs_b = [r if isinstance(r, dict) else load_run(r) for r in run_b_inputs]
 
@@ -95,6 +95,13 @@ def compare_runs(
 
     n_a = len(runs_a)
     n_b = len(runs_b)
+
+    if label_a is None:
+        m_a = runs_a[0].get("model") or runs_a[0].get("agent_config") or "Run A"
+        label_a = Path(m_a).name if "/" in m_a else m_a
+    if label_b is None:
+        m_b = runs_b[0].get("model") or runs_b[0].get("agent_config") or "Run B"
+        label_b = Path(m_b).name if "/" in m_b else m_b
 
     # Calculate aggregate averages for A
     pass_a = sum(r["summary"]["pass_at_1"] for r in runs_a) / n_a
