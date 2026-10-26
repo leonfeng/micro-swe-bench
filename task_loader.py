@@ -44,7 +44,7 @@ def extract_task_from_commit(
         check=True,
     ).stdout.splitlines()
 
-    target_tests = [f for f in test_files if f.endswith(".py")]
+    target_tests = [f for f in test_files if f.endswith(".py") and not f.startswith("tests/typing/")]
 
     return EvalTask(
         task_id=task_id,

@@ -40,7 +40,7 @@ def classify_run_config(data: dict[str, Any]) -> str:
 
 def find_full_runs(
     runs_dir: Path,
-    min_tasks: int = 20,
+    min_tasks: int = 10,
 ) -> tuple[list[tuple[Path, dict[str, Any]]], list[tuple[Path, dict[str, Any]]]]:
     """
     Scans runs_dir, groups files by run_id (taking the final state for each run),

@@ -199,6 +199,97 @@ CLICK_TASKS = [
     },
 ]
 
+# Suite of 10 harder multi-file, architectural, and complex state machine regression tasks
+HARD_TASKS = [
+    {
+        "task_id": "click-nosuchcommand-fuzzy-suggestions",
+        "fix_commit": "831c8f0",
+        "issue": (
+            "When an unknown command or subcommand is invoked, Click should suggest the closest "
+            "matching valid command names using `difflib` suggestions via `NoSuchCommand` exception, "
+            "rather than only outputting a generic error."
+        ),
+    },
+    {
+        "task_id": "click-nonflag-option-empty-value",
+        "fix_commit": "d314f45",
+        "issue": (
+            "Allow providing a non-flag option without an explicit value on the CLI. If a non-flag option "
+            "is passed without a parameter value, fallback to its configured `flag_value` or prompt."
+        ),
+    },
+    {
+        "task_id": "click-suggest-possible-options-difflib",
+        "fix_commit": "27ec938",
+        "issue": (
+            "In `OptionParser`, when an unknown long option is encountered (e.g. `--verison`), suggest "
+            "the closest matching registered long option names (e.g. `--version`) using `difflib.get_close_matches()`."
+        ),
+    },
+    {
+        "task_id": "click-decorator-optional-parentheses",
+        "fix_commit": "74e7f70",
+        "issue": (
+            "Allow `@click.command` and `@click.group` decorators to be used without parentheses "
+            "(e.g. `@click.command` directly decorating a function, without requiring `@click.command()`)."
+        ),
+    },
+    {
+        "task_id": "click-close-contexts-shell-completion",
+        "fix_commit": "0ef55fd",
+        "issue": (
+            "During shell completion generation, multiple nested `Context` instances are created to "
+            "traverse subcommands and options. Ensure all spawned contexts are explicitly closed to prevent resource leaks."
+        ),
+    },
+    {
+        "task_id": "click-zsh-completion-colons",
+        "fix_commit": "a1235aa",
+        "issue": (
+            "In `ZshComplete`, completion entries containing colons (`:`) corrupt Zsh shell completion display "
+            "because colons are treated as description delimiters. Properly escape colons in completion candidates and help text."
+        ),
+    },
+    {
+        "task_id": "click-fish-completion-quoted-parameters",
+        "fix_commit": "701b313",
+        "issue": (
+            "In `FishComplete`, parameter completions that contain quotes or escape characters produce invalid "
+            "Fish completion syntax. Ensure shell parameters and help strings are safely escaped."
+        ),
+    },
+    {
+        "task_id": "click-flag-envvar-type-reconciliation",
+        "fix_commit": "9caedb9",
+        "issue": (
+            "Reconcile environment variable values with `default`, `flag_value`, and explicit `type` parameters "
+            "for flag options. Ensure truthy and falsy envvar values do not invert flag states unexpectedly."
+        ),
+    },
+    {
+        "task_id": "click-powershell-shell-completion",
+        "fix_commit": "27b3ee2",
+        "issue": (
+            "Add built-in PowerShell shell completion support in `shell_completion.py` so Click commands "
+            "can generate PowerShell completion scripts alongside Bash, Zsh, and Fish."
+        ),
+    },
+    {
+        "task_id": "click-gc-borrowed-stdout",
+        "fix_commit": "051bb0f",
+        "issue": (
+            "In `_termui_impl.py` and `utils.py`, avoid letting the Python garbage collector close a borrowed "
+            "`sys.stdout` file descriptor when wrapped streams are destroyed."
+        ),
+    },
+]
+
+TASK_SUITES = {
+    "standard": CLICK_TASKS,
+    "hard": HARD_TASKS,
+    "all": CLICK_TASKS + HARD_TASKS,
+}
+
 
 
 def save_run_scores(
@@ -313,6 +404,12 @@ def main():
         help="Directory to save run results (default: runs/)",
     )
     parser.add_argument(
+        "--suite",
+        choices=["standard", "hard", "all"],
+        default=os.getenv("EVAL_SUITE", "standard"),
+        help="Benchmark suite: 'standard' (20 standard tasks), 'hard' (10 multi-file/architectural tasks), or 'all' (30 tasks)",
+    )
+    parser.add_argument(
         "--tasks",
         type=str,
         default="all",
@@ -320,9 +417,9 @@ def main():
     )
     parser.add_argument(
         "--agent-config",
-        choices=["qwen-alone", "qwen-clef"],
-        default=os.getenv("AGENT_CONFIG", "qwen-clef"),
-        help="Agent configuration to evaluate: 'qwen-alone' or 'qwen-clef' (default: $AGENT_CONFIG or qwen-clef)",
+        choices=["qwen-alone", "qwen-clef", "ds4-alone", "solo"],
+        default=os.getenv("AGENT_CONFIG", "ds4-alone"),
+        help="Agent configuration to evaluate: 'qwen-alone', 'qwen-clef', 'ds4-alone', or 'solo' (default: $AGENT_CONFIG or ds4-alone)",
     )
     parser.add_argument(
         "--clef-url",
@@ -362,10 +459,12 @@ def main():
         print("Please run: git clone https://github.com/pallets/click.git repos/click")
         raise SystemExit(1)
 
-    selected_tasks = CLICK_TASKS
+    suite_tasks = TASK_SUITES.get(args.suite, CLICK_TASKS)
+    selected_tasks = suite_tasks
     if args.tasks != "all":
         filter_ids = {t.strip() for t in args.tasks.split(",")}
-        selected_tasks = [t for t in CLICK_TASKS if t["task_id"] in filter_ids]
+        all_known = TASK_SUITES["all"]
+        selected_tasks = [t for t in all_known if t["task_id"] in filter_ids]
         if not selected_tasks:
             print(f"Error: No tasks matched filter: {args.tasks}")
             raise SystemExit(1)
@@ -425,6 +524,7 @@ def main():
             "run_id": run_id,
             "timestamp": datetime.datetime.now().isoformat(),
             "model": args.model,
+            "suite": args.suite,
             "agent_config": args.agent_config,
             "clef_url": args.clef_url if args.agent_config == "qwen-clef" else None,
             "base_url": args.base_url,
@@ -457,8 +557,15 @@ def main():
         )
 
     print(f"\n[Mini SWE-bench] Starting Run ID: {run_id}")
-    config_label = "Qwen + Clef Flash (System 1/2)" if args.agent_config == "qwen-clef" else "Qwen Alone"
-    print(f"Configuration: {config_label} | Model: {args.model}")
+    if args.agent_config == "qwen-clef":
+        config_label = "Qwen + Clef Flash (System 1/2)"
+    elif args.agent_config == "ds4-alone":
+        config_label = "DeepSeek V4 Flash Solo"
+    elif args.agent_config == "qwen-alone":
+        config_label = "Qwen Alone"
+    else:
+        config_label = f"Solo ({args.agent_config})"
+    print(f"Configuration: {config_label} | Suite: {args.suite} ({len(selected_tasks)} tasks) | Model: {args.model}")
     print(f"Reasoning Endpoint: {args.base_url} | Request Timeout: {args.timeout}s")
     if args.agent_config == "qwen-clef":
         print(f"Clef Flash Endpoint: {args.clef_url}")
