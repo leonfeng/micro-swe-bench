@@ -1,7 +1,7 @@
-# Mini SWE-bench Development Log & Engineering Chronicles
+# Micro SWE-bench Development Log & Engineering Chronicles
 
 > **Target Audience:** Future LLMs, autonomous coding agents, and the primary author for deep context preservation, architectural rationale, and empirical reference.  
-> **Repository:** `mini-swe-bench`  
+> **Repository:** `micro-swe-bench`  
 > **Benchmark Subject:** `pallets/click` (30 curated real-world regression tasks: 20 Standard, 10 Hard)  
 > **Hardware Context:** 1x DGX Spark (NVIDIA GB10, ~96 GiB unified/VRAM headroom, Linux 6.8 / Ubuntu 24.04 Noble)  
 > **Key Models Evaluated:**
@@ -17,7 +17,7 @@
 ### 1.1 Why Standard SWE-bench Fails Rapid Local Research
 Full SWE-bench requires downloading 100GB+ Docker container layers, running multi-minute container initialization routines, and wrestling with brittle networking and daemon privileges. For rapid experimentation with open-weight agent loops, this overhead introduces friction that obscures core agentic failure modes.
 
-Mini SWE-bench was designed from first principles around three non-negotiable requirements:
+Micro SWE-bench was designed from first principles around three non-negotiable requirements:
 1. **Sub-Second Test Loops**: The inner pytest execution must run in milliseconds to single-digit seconds. An agent must be able to test 10 iterations in under 20 seconds.
 2. **Hermetic Zero-Copy Workspaces**: Workspaces are spawned via `git worktree add --detach /tmp/agent_eval_* <base_commit>`. This operations takes `<20ms`, reuses the host `.git` object database, and completely prevents repository contamination.
 3. **Fail-First Validation Contract**: Every evaluation task is constructed by splitting a historical bug-fix commit into a base state (`base_commit = fix_commit~1`), a reproduction test patch, and a source fix patch. The test patch is applied, and the test **must fail** (`baseline_failed=True`) before handing control to the agent. If a test passes out-of-the-box, it is immediately discarded as invalid.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Comparison tool for Mini SWE-bench evaluation runs.
+Comparison tool for Micro SWE-bench evaluation runs.
 Compares configurations: Qwen alone (baseline) vs Clef Flash (System 1) + Qwen (System 2).
 """
 
@@ -313,7 +313,7 @@ def compare_runs(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Compare Mini SWE-bench runs (Qwen alone vs Clef + Qwen)."
+        description="Compare Micro SWE-bench runs (Qwen alone vs Clef + Qwen)."
     )
     parser.add_argument(
         "-n",

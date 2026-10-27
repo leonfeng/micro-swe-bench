@@ -108,8 +108,8 @@ def run_eval_task(
             raise RuntimeError(f"Failed to apply test patch: {apply_proc.stderr}")
 
         # Commit reproduction test so git diff HEAD captures ONLY the agent's modifications
-        run_cmd(["git", "config", "user.email", "eval@mini-swe-bench.local"], cwd=worktree)
-        run_cmd(["git", "config", "user.name", "Mini SWE-bench Harness"], cwd=worktree)
+        run_cmd(["git", "config", "user.email", "eval@micro-swe-bench.local"], cwd=worktree)
+        run_cmd(["git", "config", "user.name", "Micro SWE-bench Harness"], cwd=worktree)
         run_cmd(["git", "add", "-A"], cwd=worktree)
         run_cmd(["git", "commit", "-m", "Add reproduction test"], cwd=worktree)
 

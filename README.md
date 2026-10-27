@@ -1,14 +1,14 @@
-# Mini SWE-bench
+# Micro SWE-bench
 
 A lightweight, hermetic, and sub-second local evaluation harness for testing agentic coding capabilities in open-weight language models.
 
-Rather than relying on heavy 100GB+ Docker environments and multi-minute container builds from full SWE-bench, Mini SWE-bench uses detached `git worktree` isolation, `PYTHONPATH` source injection, and Linux `bwrap` (Bubblewrap) sandboxing around curated historical bug-fix commits from pure-Python libraries like [`pallets/click`](https://github.com/pallets/click).
+Rather than relying on heavy 100GB+ Docker environments and multi-minute container builds from full SWE-bench, Micro SWE-bench uses detached `git worktree` isolation, `PYTHONPATH` source injection, and Linux `bwrap` (Bubblewrap) sandboxing around curated historical bug-fix commits from pure-Python libraries like [`pallets/click`](https://github.com/pallets/click).
 
 ---
 
-## Why Mini SWE-bench?
+## Why Micro SWE-bench?
 
-Full SWE-bench requires spinning up separate Docker containers for each task instance, leading to large disk footprints, slow container builds, and network dependencies. Mini SWE-bench was designed for rapid, local, reproducible evaluation loops:
+Full SWE-bench requires spinning up separate Docker containers for each task instance, leading to large disk footprints, slow container builds, and network dependencies. Micro SWE-bench was designed for rapid, local, reproducible evaluation loops:
 
 * **Sub-Second Test Runs**: The target test commands execute in milliseconds to seconds (e.g., Click test suite runs in <2s). An agent can execute 10 test iterations in under 20 seconds.
 * **Hermetic & Zero-Cost Workspaces**: Ephemeral `git worktree` instances are created in `/tmp/agent_eval_*` directly from the local `.git` store in `<20ms`—no repository contamination, no branch switching, and zero reinstall overhead.
@@ -22,7 +22,7 @@ Full SWE-bench requires spinning up separate Docker containers for each task ins
 ## Architecture & Layout
 
 ```
-mini-swe-bench/
+micro-swe-bench/
 ├── harness.py           # Worktree lifecycle, baseline assertions, and cleanup
 ├── agent.py             # LLM tool loop, bwrap sandbox, and policy enforcement
 ├── clef.py              # Clef Flash (System 1) client & cognitive bias probes
@@ -50,8 +50,8 @@ mini-swe-bench/
 
 ```bash
 # 1. Clone this repository
-git clone https://github.com/leonfeng/mini-swe-bench.git
-cd mini-swe-bench
+git clone https://github.com/leonfeng/micro-swe-bench.git
+cd micro-swe-bench
 
 # 2. Clone the reference library (pallets/click) into repos/click
 git clone https://github.com/pallets/click.git repos/click
@@ -110,7 +110,7 @@ python run_eval.py
 
 ### 3. Evaluating Dual-Process Architectures (System 1 + System 2)
 
-Mini SWE-bench supports evaluating paired setups, where a fast heuristic model (e.g., Clef Flash System 1) handles triage and decision selection, while a code generation model (e.g., Qwen System 2) writes surgical edits:
+Micro SWE-bench supports evaluating paired setups, where a fast heuristic model (e.g., Clef Flash System 1) handles triage and decision selection, while a code generation model (e.g., Qwen System 2) writes surgical edits:
 
 ```bash
 python run_eval.py \
@@ -133,7 +133,7 @@ python run_eval.py \
 
 ## Comparing Runs & Benchmark Analytics
 
-Mini SWE-bench includes `compare_evals.py` to analyze performance deltas, task outcome matrices, and System 1 cognitive bias rates across multiple evaluation runs.
+Micro SWE-bench includes `compare_evals.py` to analyze performance deltas, task outcome matrices, and System 1 cognitive bias rates across multiple evaluation runs.
 
 ```bash
 # Compare the last 3 runs of two models automatically:
@@ -159,7 +159,7 @@ The tool produces a structured comparison table:
 
 ## Curated Benchmark Suites
 
-Mini SWE-bench ships with 30 curated, verified tasks from `pallets/click`:
+Micro SWE-bench ships with 30 curated, verified tasks from `pallets/click`:
 
 ### Standard Suite (`--suite standard` — 20 Tasks)
 Covers core command-line parsing, options, defaults, formatting, and shell autocompletion.
@@ -181,7 +181,7 @@ Covers multi-file architectural coordination, complex state machines, and resour
 
 ---
 
-## Adapting Mini SWE-bench for Your Own Target Repository
+## Adapting Micro SWE-bench for Your Own Target Repository
 
 You can easily adapt this harness to benchmark any Python library. Follow this step-by-step workflow:
 

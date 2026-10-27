@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Benchmark runner for Mini SWE-bench with pallets/click.
+Benchmark runner for Micro SWE-bench with pallets/click.
 Executes evaluation tasks, computes multi-layer metrics, and persists run scores.
 """
 
@@ -315,7 +315,7 @@ def print_summary_table(run_data: dict) -> None:
     """Prints a structured summary of the benchmark run."""
     summary = run_data["summary"]
     print("\n" + "=" * 78)
-    print(f"MINI SWE-BENCH EVALUATION SUMMARY | Model: {run_data['model']}")
+    print(f"MICRO SWE-BENCH EVALUATION SUMMARY | Model: {run_data['model']}")
     print("=" * 78)
     print(f"Tasks Evaluated: {summary['total_tasks']} | Resolved: {summary['resolved_tasks']} | Pass@1: {summary['pass_at_1'] * 100:.1f}%")
     print(f"Avg Turns: {summary['avg_turns']:.1f} | Total Tokens: {summary['total_tokens']:,} | Total Time: {summary['total_duration_seconds']:.1f}s")
@@ -347,7 +347,7 @@ def print_summary_table(run_data: dict) -> None:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run Mini SWE-bench evaluations on pallets/click.")
+    parser = argparse.ArgumentParser(description="Run Micro SWE-bench evaluations on pallets/click.")
     parser.add_argument(
         "--model",
         type=str,
@@ -556,7 +556,7 @@ def main():
             clef_url=args.clef_url,
         )
 
-    print(f"\n[Mini SWE-bench] Starting Run ID: {run_id}")
+    print(f"\n[Micro SWE-bench] Starting Run ID: {run_id}")
     if args.agent_config == "qwen-clef":
         config_label = "Qwen + Clef Flash (System 1/2)"
     elif args.agent_config == "ds4-alone":

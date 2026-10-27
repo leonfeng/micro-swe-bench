@@ -708,7 +708,7 @@ if __name__ == "__main__":
         stats = AgentRunStats()
         tools = WorkspaceTools(root=root_path, use_bwrap=True, stats=stats)
 
-        write_res = tools.write_file("test.txt", "hello mini-swe-bench")
+        write_res = tools.write_file("test.txt", "hello micro-swe-bench")
         print(f"  write_file: {write_res}")
 
         read_res = tools.read_file("test.txt")

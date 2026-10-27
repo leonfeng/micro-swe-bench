@@ -2,7 +2,7 @@ Evaluating open-weight models for agentic coding requires moving beyond single-f
 
 High-signal evaluation projects you can build locally isolate and stress-test those specific agentic failure modes.
 
-## **The "Mini SWE-bench" Local Harness**
+## **The "Micro SWE-bench" Local Harness**
 
 Rather than downloading the heavy 100GB+ Docker environments of full SWE-bench, build a lightweight local runner (e.g., using Python and git worktree) around 15–20 historical commits from libraries you know well.
 
