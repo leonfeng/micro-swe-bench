@@ -110,15 +110,60 @@ Total Cognitive Biases Detected: 24 (Lapse Rate: 9.7%)
 
 ---
 
-## 4. Repository Structure at v1
+---
+
+## 4. Empirical Findings: DeepSeek V4 Flash vs. Nemotron 3.5 Super VL (N=3 Runs on Hard Suite)
+
+A multi-run comparative evaluation across 3 full 10-task runs of **DeepSeek V4 Flash** vs. 3 full 10-task runs of **Nemotron 3.5 Super VL** on `--suite hard` (`python compare_evals.py --model-a deepseek-v4-flash --model-b nemotron-3.5-super-vl -n 3`) produced the following benchmark results:
+
+```
+========================================================================================
+CONFIGURATION COMPARISON: deepseek-v4-flash (N=3) vs. nemotron-3.5-super-vl (N=3)
+========================================================================================
+Metric                         | deepseek-v4-flash (N=3) | nemotron-3.5-super-vl (N=3) | Delta       
+----------------------------------------------------------------------------------------
+Pass@1 Accuracy                |  36.7% (3.7/10)        |  70.0% (7.0/10)        | +33.3%      
+Total Benchmark Runtime        | 59m 47.0s              | 36m 11.1s              | -39.5%      
+Average Turns / Task           | 19.1                   | 16.4                   | -2.7        
+Total Token Spend              | 4,350,066              | 3,828,268              | -12.0%      
+========================================================================================
+
+========================================================================================
+TASK-BY-TASK OUTCOME MATRIX
+========================================================================================
+Task ID                                    | deepseek-v4-flash (N=3) | nemotron-3.5-super-vl (N=3) | Impact      
+----------------------------------------------------------------------------------------
+click-nosuchcommand-fuzzy-suggestions      | 1/3 (240s)       | 1/3 (139s)         | SAME        
+click-nonflag-option-empty-value           | 0/3 (423s)       | 0/3 (423s)         | CONSISTENT (FAIL)
+click-suggest-possible-options-difflib     | 3/3 (152s)       | 3/3 (72s)          | CONSISTENT (PASS)
+click-decorator-optional-parentheses       | 1/3 (431s)       | 3/3 (124s)         | IMPROVED (+2)
+click-close-contexts-shell-completion      | 0/3 (488s)       | 3/3 (141s)         | IMPROVED (+3)
+click-zsh-completion-colons                | 1/3 (367s)       | 3/3 (180s)         | IMPROVED (+2)
+click-fish-completion-quoted-parameters    | 0/3 (358s)       | 2/3 (482s)         | IMPROVED (+2)
+click-flag-envvar-type-reconciliation      | 0/3 (558s)       | 0/3 (251s)         | CONSISTENT (FAIL)
+click-powershell-shell-completion          | 3/3 (269s)       | 3/3 (165s)         | CONSISTENT (PASS)
+click-gc-borrowed-stdout                   | 2/3 (300s)       | 3/3 (196s)         | IMPROVED (+1)
+========================================================================================
+Summary: 5 Improved (+), 2 Consistent Pass, 2 Consistent Fail, 1 Same Partial.
+========================================================================================
+```
+
+### Key Analytical Takeaways
+1. **Pass@1 Superiority**: Nemotron 3.5 Super VL achieved an average Pass@1 of **70.0% (7.0/10)** across 3 full runs, nearly doubling DeepSeek V4 Flash's **36.7% (3.7/10)** (+33.3% absolute delta).
+2. **Execution Efficiency**: Despite being a 120B model (A12B active MoE with Mamba-2 + LiLiCorr speculative decoding), Nemotron completed runs **39.5% faster** (36m 11s vs. 59m 47s, saving ~23.5 minutes per benchmark run) while using **12.0% fewer tokens**.
+3. **Multi-File Abstraction Unlocking**: Nemotron resolved `click-close-contexts-shell-completion` in **3 out of 3 runs (100%)**, an architectural context-lifecycle issue that DeepSeek V4 Flash failed in all 3 runs (0/3). It also achieved **3/3** on `click-decorator-optional-parentheses` and `click-zsh-completion-colons`.
+
+---
+
+## 5. Repository Structure at v1.1
 
 ```text
 mini-swe-bench/
 ├── agent.py                 # Dual-process agent loop, tools, and bwrap sandbox
 ├── clef.py                  # Clef Flash SystemOne client and counterfactual bias probes
-├── compare_evals.py         # Multi-run comparison CLI (-n flag, delta matrix)
+├── compare_evals.py         # Multi-run comparison CLI (-n flag, model queries, delta matrix)
 ├── harness.py               # Git worktree management, test execution & evaluation
-├── run_eval.py              # CLI evaluation harness with incremental persistence & resume
+├── run_eval.py              # CLI evaluation harness (--suite hard/standard/all, resume)
 ├── task_loader.py           # Git commit test patch extractor
 ├── repos/                   # Reference repository clones (pallets/click)
 ├── runs/                    # Timestamped JSON evaluation logs and latest.json
