@@ -216,6 +216,10 @@ Summary: 5 Improved (+), 2 Consistent Pass, 2 Consistent Fail, 1 Same Partial.
 3. **Multi-File Context Unwinding**: Nemotron completely cracked `click-close-contexts-shell-completion` (**3/3 vs. 0/3**), demonstrating superior architectural comprehension across file boundaries.
 4. **The Unsolved Frontier**: Neither model was able to solve `click-nonflag-option-empty-value` (0/3 both) or `click-flag-envvar-type-reconciliation` (0/3 both), highlighting open frontiers for future model iterations.
 
+**Meat Proxy's Note**:
+
+I didn't bother with System 1 + DS4/Nemotron studies because Nemotron was the clear winner. Going forward, I'll be using a hosted System 1 model and Nemotron in production.
+
 ---
 
 ## 3. Operational Reference for Future LLMs
