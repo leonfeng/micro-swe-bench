@@ -2,48 +2,38 @@
 
 A lightweight, hermetic, and sub-second local evaluation harness for testing agentic coding capabilities in open-weight language models.
 
-Rather than relying on heavy 100GB+ Docker environments and multi-minute container builds from full SWE-bench, Mini SWE-bench uses `git worktree` detachment, `PYTHONPATH` isolation, and Linux `bwrap` (Bubblewrap) containment around curated historical bug-fix commits from pure-Python libraries like [`pallets/click`](https://github.com/pallets/click).
+Rather than relying on heavy 100GB+ Docker environments and multi-minute container builds from full SWE-bench, Mini SWE-bench uses detached `git worktree` isolation, `PYTHONPATH` source injection, and Linux `bwrap` (Bubblewrap) sandboxing around curated historical bug-fix commits from pure-Python libraries like [`pallets/click`](https://github.com/pallets/click).
 
 ---
 
-## Key Features
+## Why Mini SWE-bench?
 
-* **Sub-Second Test Runs**: The entire Click test suite runs in under 2 seconds. A full agent evaluation across 10 iterations finishes in seconds rather than tens of minutes.
-* **Hermetic & Zero-Cost Isolation**: Uses detached `git worktree` instances in `/tmp` sharing the local `.git` object store—no repository contamination and zero reinstall overhead across tasks.
-* **Fail-First Baseline Verification**: Asserts that reproduction test patches strictly fail before the agent is invoked; if an evaluation task passes out-of-the-box, it is automatically discarded as invalid.
-* **Bubblewrap (`bwrap`) Sandboxing**: Restricts the agent's bash execution by mounting the root filesystem as read-only, confining writes exclusively to the target worktree.
-* **Three-Layer Scoring Framework**: Goes beyond a simple pass/fail metric by measuring syntactic discipline, context/token bloat ratio, and trajectory loop recovery.
-* **Pluggable & Standardized**: Compatible with any OpenAI-compatible function calling endpoint (vLLM, SGLang, Ollama).
+Full SWE-bench requires spinning up separate Docker containers for each task instance, leading to large disk footprints, slow container builds, and network dependencies. Mini SWE-bench was designed for rapid, local, reproducible evaluation loops:
+
+* **Sub-Second Test Runs**: The target test commands execute in milliseconds to seconds (e.g., Click test suite runs in <2s). An agent can execute 10 test iterations in under 20 seconds.
+* **Hermetic & Zero-Cost Workspaces**: Ephemeral `git worktree` instances are created in `/tmp/agent_eval_*` directly from the local `.git` store in `<20ms`—no repository contamination, no branch switching, and zero reinstall overhead.
+* **Fail-First Baseline Verification**: Before the agent touches the workspace, the harness strictly verifies that the reproduction test fails (`baseline_failed=True`). If a test passes out-of-the-box, the run is flagged as invalid.
+* **OS-Level Bubblewrap (`bwrap`) Sandboxing**: The host filesystem `/` is mounted strictly read-only, while writes are confined exclusively to the ephemeral worktree.
+* **Multi-Layer Diagnostic Metrics**: Evaluates models across syntactic discipline (valid JSON tool calls, exact paths), context efficiency (read-to-write byte ratio), and trajectory loop recovery.
+* **Dual-Process & Multi-Model Support**: Evaluates standard single-model loops or dual-process cognitive architectures (pairing a fast System 1 intuition model with a deliberative System 2 coder).
 
 ---
 
-## Architecture
+## Architecture & Layout
 
 ```
 mini-swe-bench/
 ├── harness.py           # Worktree lifecycle, baseline assertions, and cleanup
-├── agent.py             # Dual-process LLM tool loop + bwrap sandbox & tool policy guard
-├── clef.py              # Clef Flash (System 1) client & counterfactual cognitive bias probes
-├── compare_evals.py     # Multi-run comparison CLI, delta analysis & bias breakdown
-├── task_loader.py       # Extracts tasks from Git commits (separates test vs src diffs)
-├── run_eval.py          # Benchmark suite runner, scoring engine, and reporting
+├── agent.py             # LLM tool loop, bwrap sandbox, and policy enforcement
+├── clef.py              # Clef Flash (System 1) client & cognitive bias probes
+├── compare_evals.py     # Multi-run comparison CLI, delta analysis & matrix reports
+├── task_loader.py       # Extracts evaluation tasks from Git commits (test vs src diffs)
+├── run_eval.py          # Benchmark suite runner, scoring engine, and persistence
 ├── repos/
-│   └── click/           # Local clone of pallets/click (gitignored)
+│   └── click/           # Reference clone of pallets/click (gitignored)
 ├── runs/                # Timestamped JSON benchmark results (gitignored)
 └── research/            # Development log (DEVLOG.md), research paper, and briefs
 ```
-
----
-
-## Scoring Framework
-
-Evaluates models across three distinct operational layers:
-
-| Layer | What It Measures | Target Behavior |
-| :--- | :--- | :--- |
-| **Syntactic & Format Discipline** | Diff syntax, valid JSON tool calls, exact relative paths | 0 invalid tool calls or broken patches |
-| **Context & Token Efficiency** | Targeted exploration vs. dumping entire files into context | Low input token spend and low read-to-write byte bloat ratio |
-| **Trajectory Recovery** | How the model acts when a tool call returns an error or test failure | Pivots hypothesis without repeating identical commands |
 
 ---
 
@@ -51,22 +41,22 @@ Evaluates models across three distinct operational layers:
 
 ### 1. Prerequisites
 
-* Linux (x86_64 or aarch64)
-* Python 3.10+ (using [`uv`](https://github.com/astral-sh/uv) is recommended)
-* `bwrap` (Bubblewrap) for command sandboxing (`sudo apt install bubblewrap`)
-* Git
+* **Operating System**: Linux (x86_64 or aarch64)
+* **Python**: 3.10+ (using [`uv`](https://github.com/astral-sh/uv) is strongly recommended)
+* **Sandboxing**: `bwrap` (Bubblewrap) — `sudo apt install bubblewrap`
+* **Git**: Installed and available in `PATH`
 
-### 2. Setup Environment & Clone Click
+### 2. Setup Environment & Reference Repository
 
 ```bash
 # 1. Clone this repository
 git clone https://github.com/leonfeng/mini-swe-bench.git
 cd mini-swe-bench
 
-# 2. Clone pallets/click into repos/click
+# 2. Clone the reference library (pallets/click) into repos/click
 git clone https://github.com/pallets/click.git repos/click
 
-# 3. Create virtual environment and install test dependencies
+# 3. Create virtual environment and install dependencies
 uv venv .venv
 source .venv/bin/activate
 uv pip install pytest pytest-cov openai
@@ -81,182 +71,193 @@ uv pip install pytest pytest-cov openai
 
 ---
 
-## Usage
+## Running Evaluations
 
-### 1. Dry Run (Verify Harness & Tasks)
-Verify that all benchmark tasks extract properly, spin up worktrees, and confirm that the baseline tests fail as expected without making LLM calls:
+### 1. Dry Run (Harness & Baseline Sanity Check)
+
+Verify that tasks extract properly, spin up worktrees, and assert that baseline tests fail without sending any LLM requests:
 
 ```bash
-python run_eval.py --dry-run
+# Dry-run standard suite (20 tasks)
+python run_eval.py --dry-run --suite standard
+
+# Dry-run hard suite (10 multi-file tasks)
+python run_eval.py --dry-run --suite hard
 ```
 
-### 2. Run Evaluation Against a Local Model
-Point the evaluation runner to any local inference server exposing an OpenAI-compatible function-calling endpoint (vLLM, SGLang, Ollama):
+### 2. Evaluating an OpenAI-Compatible Model (vLLM, SGLang, Ollama)
+
+Point `run_eval.py` to any local or remote OpenAI-compatible function-calling endpoint:
 
 ```bash
 python run_eval.py \
-  --model "Qwen/Qwen2.5-Coder-32B-Instruct" \
+  --suite hard \
+  --model "nemotron-3.5-super-vl" \
   --base-url "http://localhost:8000/v1" \
-  --api-key "EMPTY" \
-  --max-turns 15
+  --agent-config solo \
+  --max-turns 20
 ```
 
-Alternatively, configure via environment variables:
+Alternatively, configure using environment variables:
+
 ```bash
 export OPENAI_BASE_URL="http://localhost:8000/v1"
-export MODEL_NAME="Qwen/Qwen2.5-Coder-32B-Instruct"
-export OPENAI_API_KEY="EMPTY"
+export MODEL_NAME="nemotron-3.5-super-vl"
+export EVAL_SUITE="hard"
 
 python run_eval.py
 ```
 
-### 3. Filter Specific Tasks
-Run only a subset of curated tasks:
+### 3. Evaluating Dual-Process Architectures (System 1 + System 2)
+
+Mini SWE-bench supports evaluating paired setups, where a fast heuristic model (e.g., Clef Flash System 1) handles triage and decision selection, while a code generation model (e.g., Qwen System 2) writes surgical edits:
 
 ```bash
-python run_eval.py --tasks click-flag-value-type-condition
-```
-
-### 4. Sandbox Options
-* Disable sandboxing entirely: `--no-bwrap`
-* Enforce strict sandboxing (aborts if `bwrap` cannot run): `--strict-bwrap`
-
-### 5. Dual-Process Architecture (System 1 + System 2)
-Mini SWE-bench supports evaluating a dual-process setup pairing **Clef Flash** (`clef-flash` fast intuition server) with **Qwen 2.5 Coder 32B** (deliberative reasoning):
-
-```bash
-# Evaluate dual-process paired agent (Qwen System 2 + Clef Flash System 1)
 python run_eval.py \
   --agent-config qwen-clef \
   --base-url "http://localhost:30000/v1" \
-  --clef-url "http://0.0.0.0:8000/v1/systemone"
-
-# Evaluate baseline solo agent (Qwen alone)
-python run_eval.py \
-  --agent-config qwen-alone \
-  --base-url "http://localhost:30000/v1"
+  --clef-url "http://0.0.0.0:8000/v1/systemone" \
+  --suite standard
 ```
 
-### 6. Compare Benchmark Runs
-Compare multiple runs to analyze Pass@1 deltas, task transitions, and System 1 cognitive bias rates:
+### 4. Useful Flags & Controls
+
+* **Task Filtering**: Run specific tasks only: `--tasks click-suggest-possible-options-difflib`
+* **Resume Interrupted Runs**: Automatically resume from where you left off: `--resume latest` (or `--resume runs/run_<id>.json`)
+* **Sandbox Modes**:
+  * `--no-bwrap`: Disables Bubblewrap containment (runs commands directly in worktree).
+  * `--strict-bwrap`: Aborts if Bubblewrap is unavailable rather than falling back.
+* **Turn Limits & Timeouts**: Customize `--max-turns 15` and `--timeout 180`.
+
+---
+
+## Comparing Runs & Benchmark Analytics
+
+Mini SWE-bench includes `compare_evals.py` to analyze performance deltas, task outcome matrices, and System 1 cognitive bias rates across multiple evaluation runs.
 
 ```bash
-# Automatically compare the last 3 runs of Qwen Alone against Clef Flash + Qwen
-python compare_evals.py -n 3
+# Compare the last 3 runs of two models automatically:
+python compare_evals.py \
+  --model-a deepseek-v4-flash \
+  --model-b nemotron-3.5-super-vl \
+  -n 3
 
-# Or compare specific run JSON files directly
-python compare_evals.py --baseline runs/run_baseline.json --paired runs/run_paired.json
+# Compare specific run JSON files:
+python compare_evals.py \
+  --baseline runs/run_baseline.json \
+  --paired runs/run_paired.json
 ```
 
----
-
-## Curated Benchmark Tasks
-
-The harness ships with a curated suite of **20 verified historical bug-fix tasks** from `pallets/click`, spanning all major subsystems:
-
-| # | Task ID | Target Area | Description |
-|---|---|---|---|
-| 1 | `click-synopsis-choice-double-brackets` | `core.py` | Avoid double square brackets `[[a\|b\|c]]...` in usage synopsis for optional arguments. |
-| 2 | `click-flag-value-type-condition` | `core.py` | Assign `flag_value` properly when `is_flag=True` and an explicit `type` is supplied. |
-| 3 | `click-style-copy-paste-errors` | `termui.py` | Correct copy-paste errors in `click.style()` ANSI mappings for `overline` and `italic`. |
-| 4 | `click-short-help-abbreviation` | `utils.py` | Cleanly truncate and abbreviate `short_help` without leaving orphaned punctuation. |
-| 5 | `click-sentinel-copy-pickle` | `_utils.py` | Implement `__copy__`, `__deepcopy__`, and `__reduce__` for internal `_Sentinel` objects. |
-| 6 | `click-param-named-help` | `core.py` | Allow user parameters named `help` to parse without collision with built-in help. |
-| 7 | `click-argument-param-collision-warning` | `core.py` | Emit explicit warning when argument names collide with other parameters. |
-| 8 | `click-style-color-validation` | `termui.py` | Validate color arguments in `click.style()` and handle explicit `black` color correctly. |
-| 9 | `click-package-name-resolution` | `decorators.py` | Resolve `package_name` in `version_option` when module name differs from distribution. |
-| 10 | `click-deprecated-label-formatting` | `core.py` | Cleanly format `(Deprecated)` label in option help records. |
-| 11 | `click-fish-multiline-completion` | `shell_completion.py` | Sanitize newlines in option help strings for Fish shell completions. |
-| 12 | `click-parameter-source-eager-callbacks` | `core.py` | Maintain correct `get_parameter_source()` during eager callback execution. |
-| 13 | `click-choice-shell-completion-normalization` | `types.py` | Use `normalize_choice()` during shell autocompletion for case-insensitive `Choice`. |
-| 14 | `click-help-formatter-write-usage` | `formatting.py` | Prevent `HelpFormatter.write_usage()` from emitting spurious trailing characters. |
-| 15 | `click-show-defaults-flag-default-map` | `core.py` | Display default values properly for flags when supplied via `default_map`. |
-| 16 | `click-empty-string-default-option` | `core.py` | Correctly display `""` in default help text when option default is an empty string. |
-| 17 | `click-command-name-suffix-stripping` | `decorators.py` | Strip `_cmd` or `_command` suffixes when auto-generating command names from functions. |
-| 18 | `click-param-type-info-dict-no-name` | `types.py` | Gracefully handle `ParamType.to_info_dict()` for custom types without a `name`. |
-| 19 | `click-is-bool-flag-evaluation` | `core.py` | Ensure `Option.is_bool_flag` is strictly `False` whenever `is_flag=False`. |
-| 20 | `click-progressbar-hidden-bars` | `termui.py` | Prevent unnecessary terminal renders when `click.progressbar(hidden=True)`. |
-
+The tool produces a structured comparison table:
+- **Pass@1 Accuracy** (with per-task counts and delta)
+- **Total Duration & Turn Count**
+- **Token Spend & Efficiency**
+- **Task-by-Task Outcome Matrix** (categorized into Improved, Regressed, Consistent Pass, Consistent Fail)
+- **System 1 Cognitive Bias Diagnostics** (when evaluating paired decision models)
 
 ---
 
-## Extracting New Tasks
+## Curated Benchmark Suites
 
-You can extract an evaluation task from any historical Git commit that contains both a source fix and a regression test:
+Mini SWE-bench ships with 30 curated, verified tasks from `pallets/click`:
+
+### Standard Suite (`--suite standard` — 20 Tasks)
+Covers core command-line parsing, options, defaults, formatting, and shell autocompletion.
+* Tasks: `click-synopsis-choice-double-brackets`, `click-flag-value-type-condition`, `click-style-copy-paste-errors`, `click-short-help-abbreviation`, `click-sentinel-copy-pickle`, `click-param-named-help`, `click-argument-param-collision-warning`, `click-style-color-validation`, `click-package-name-resolution`, `click-deprecated-label-formatting`, `click-fish-multiline-completion`, `click-parameter-source-eager-callbacks`, `click-choice-shell-completion-normalization`, `click-help-formatter-write-usage`, `click-show-defaults-flag-default-map`, `click-empty-string-default-option`, `click-command-name-suffix-stripping`, `click-param-type-info-dict-no-name`, `click-is-bool-flag-evaluation`, `click-progressbar-hidden-bars`.
+
+### Hard Suite (`--suite hard` — 10 Tasks)
+Covers multi-file architectural coordination, complex state machines, and resource lifecycles.
+* Tasks:
+  1. `click-nosuchcommand-fuzzy-suggestions` (multi-file: `core.py`, `parser.py`, `exceptions.py`, `__init__.py`)
+  2. `click-nonflag-option-empty-value` (multi-file: `core.py`, `parser.py`)
+  3. `click-suggest-possible-options-difflib` (`parser.py`)
+  4. `click-decorator-optional-parentheses` (multi-file: `core.py`, `decorators.py`)
+  5. `click-close-contexts-shell-completion` (multi-file: `core.py`, `shell_completion.py`)
+  6. `click-zsh-completion-colons` (`shell_completion.py`)
+  7. `click-fish-completion-quoted-parameters` (`shell_completion.py`)
+  8. `click-flag-envvar-type-reconciliation` (multi-file: `core.py`, `types.py`)
+  9. `click-powershell-shell-completion` (`shell_completion.py`)
+  10. `click-gc-borrowed-stdout` (multi-file: `_termui_impl.py`, `utils.py`)
+
+---
+
+## Adapting Mini SWE-bench for Your Own Target Repository
+
+You can easily adapt this harness to benchmark any Python library. Follow this step-by-step workflow:
+
+### Step 1: Select a Target Library
+Look for libraries that meet three criteria:
+1. **Pure Python**: Avoid heavy C/Rust extensions that require slow compilation during worktree spins. Examples: `marshmallow`, `sqlparse`, `jinja2`, `requests`, `attrs`.
+2. **Fast Test Suite**: Tests should execute in under 3 seconds with `pytest`.
+3. **Clean PR Hygiene**: Historical pull requests should bundle the bugfix alongside a new regression test in `tests/`.
+
+### Step 2: Clone into `repos/<target>` & Install Dependencies
+Clone your target repo into `repos/` and install its dependencies in your shared `.venv`:
+
+```bash
+git clone https://github.com/marshmallow-code/marshmallow.git repos/marshmallow
+uv pip install -e repos/marshmallow[dev]  # Install test dependencies once
+```
+
+### Step 3: Extract Evaluation Tasks with `task_loader.py`
+Find a closed commit where a bug fix and regression test were added together. Run `task_loader.py` to extract the test patch and verify the task:
 
 ```bash
 python task_loader.py \
-  --repo repos/click \
-  --commit 762c97e \
-  --task-id click-my-custom-task \
+  --repo repos/marshmallow \
+  --commit <commit_sha> \
+  --task-id "marshmallow-custom-field-validation" \
   --issue "Description of the bug to resolve"
 ```
 
----
+`task_loader.py` automatically:
+- Checks out `<commit>~1` as the base commit.
+- Extracts `tests/` diffs into an isolated `test_patch`.
+- Identifies modified test files to keep test runs fast.
 
-## Evaluation Results
+### Step 4: Register Tasks in `run_eval.py`
+Add your extracted tasks to a task list in `run_eval.py`:
 
-Every evaluation run records a timestamped JSON file in `runs/run_<timestamp>_<id>.json` and mirrors to `runs/latest.json`.
-
-Each report contains:
-* Run metadata (timestamp, model name, base URL, configuration)
-* Aggregate metrics (Pass@1, average turns, total tokens, duration)
-* Per-task diagnostics (diff patch generated by the agent, tool call counts, bytes read/written, repeated command counts, test stdout/stderr)
-* System 1 cognitive bias metrics (if Clef Flash was engaged)
-
----
-
-## Empirical Results: Qwen Alone vs. Clef Flash + Qwen (N=3 Runs)
-
-A multi-run comparative evaluation across 3 full 20-task runs of **Qwen Alone** vs. 3 full 20-task runs of **Clef Flash + Qwen** (`python compare_evals.py -n 3`) produced the following benchmark results:
-
-### Aggregate Performance Comparison
-
-| Metric | Qwen Alone (N=3) | Clef Flash + Qwen (N=3) | Delta |
-| :--- | :--- | :--- | :--- |
-| **Pass@1 Accuracy** | **81.7%** (16.3/20) | **85.0%** (17.0/20) | **+3.3%** |
-| **Total Benchmark Runtime** | 99m 57.4s | 133m 18.9s | +33.4% |
-| **Average Turns / Task** | 15.8 turns | 19.5 turns | +3.7 turns |
-| **Total Token Spend** | 4,174,263 tokens | 5,715,822 tokens | +36.9% |
-
-### Clef Flash (System 1) Cognitive Bias Breakdown
-
-During paired runs, Clef Flash was consulted for decisions using counterfactual bias probes (testing for sensitivity to option ordering, phrasing framing, extreme overconfidence, and surface lexical substitution):
-
-* **Total System 1 Decisions**: 248
-* **Cognitive Biases Detected**: 24 (**9.7% Lapse Rate**)
-  * **Overconfidence Effect** (extreme confidence on uncertain decisions): **9**
-  * **Attribute Substitution** (superficial lexical matching over semantic criteria): **6**
-  * **Framing Effect** (sensitivity to surface wording or format changes): **5**
-  * **Anchoring Bias / Primacy Effect** (option presentation order sensitivity): **4**
-
-### Task Outcome Transitions
-
-```text
-Summary: 3 Improved (+), 2 Regressed (-), 13 Consistent Pass, 2 Consistent Fail
+```python
+MARSHMALLOW_TASKS = [
+    {
+        "task_id": "marshmallow-custom-field-validation",
+        "fix_commit": "a1b2c3d",
+        "issue": "When validating nested custom fields...",
+    },
+]
 ```
 
-| Task ID | Qwen Alone (N=3) | Clef Flash + Qwen (N=3) | Impact |
-| :--- | :--- | :--- | :--- |
-| `click-progressbar-hidden-bars` | 0/3 (0%) | **2/3 (66.7%)** | **IMPROVED (+2)** |
-| `click-fish-multiline-completion` | 2/3 (66.7%) | **3/3 (100%)** | **IMPROVED (+1)** |
-| `click-parameter-source-eager-callbacks` | 2/3 (66.7%) | **3/3 (100%)** | **IMPROVED (+1)** |
-| `click-synopsis-choice-double-brackets` | 3/3 (100%) | 2/3 (66.7%) | REGRESSED (-1) |
-| `click-param-type-info-dict-no-name` | 3/3 (100%) | 2/3 (66.7%) | REGRESSED (-1) |
-| *13 Core Tasks (flags, styles, help, sentinel, etc.)* | 3/3 (100%) | 3/3 (100%) | CONSISTENT (PASS) |
-| `click-param-named-help` | 0/3 (0%) | 0/3 (0%) | CONSISTENT (FAIL) |
-| `click-argument-param-collision-warning` | 0/3 (0%) | 0/3 (0%) | CONSISTENT (FAIL) |
+Add your repository path and register the suite in `TASK_SUITES`:
 
-### Key Observations & Analytical Insights
+```python
+TASK_SUITES["marshmallow"] = MARSHMALLOW_TASKS
+```
 
-1. **Accuracy Lift & Peak Runs**:
-   Pairing Clef Flash as an intuitive System 1 decision guide lifted average Pass@1 from **81.7% to 85.0% (+3.3%)**, with individual runs achieving up to **90.0% (18/20)**.
+### Step 5: Verify with `--dry-run`
+Test your new task suite to ensure all baseline tests fail cleanly before invoking models:
 
-2. **Breakthrough on Pathological Deadlocks (`click-progressbar-hidden-bars`)**:
-   Under solo evaluation, Qwen 2.5 Coder consistently failed `click-progressbar-hidden-bars` (0/3), repeatedly falling into exploration loops and misattributing root causes within terminal rendering logic. In paired runs, Clef Flash provided decisive architectural guidance that steered Qwen to the correct abstraction layer, converting the task from complete failure to a **66.7% resolution rate (2/3)**.
+```bash
+python run_eval.py --dry-run --suite marshmallow
+```
 
-3. **Cognitive Bias Resilience**:
-   Clef Flash maintained strong stability across 248 real-world decisions with a low **9.7% bias lapse rate**. Overconfidence under uncertainty (9) and attribute substitution (6) formed the predominant error modes, while anchoring and framing biases remained negligible (4 and 5 occurrences, respectively).
+---
 
-4. **Latency & Resource Trade-offs**:
-   The accuracy improvements come with measurable compute overhead: runtime increased by **+33.4%** (99m 57s vs. 133m 19s), average turns increased by **+3.7** (15.8 vs. 19.5), and total token consumption grew by **+36.9%** (4.17M vs. 5.72M). This overhead is driven by inter-agent tool roundtrips, deliberate multi-turn validation, and counterfactual probe evaluations.
+## Evaluation Artifacts
+
+Every benchmark run writes a timestamped record in `runs/run_<timestamp>_<id>.json` and mirrors to `runs/latest.json`.
+
+Each file contains:
+* **Configuration Metadata**: Timestamp, model identifier, base URL, suite, and sandbox mode.
+* **Aggregate Metrics**: Pass@1, average turns, total token spend, and runtime.
+* **Per-Task Diagnostics**: Generated git diff patch, tool call counts, bytes read/written, loop repetition counts, test output (stdout/stderr), and exact duration.
+* **System 1 Cognitive Bias Reports**: When dual-process mode is active, logs detected anchoring, framing, overconfidence, and attribute substitution lapses.
+
+---
+
+## Further Reading & Development Log
+
+For detailed technical rationales, hardware headroom analyses (VRAM & SGLang KV caching), empirical trial findings (Qwen + Clef Flash vs. Qwen Solo, DeepSeek V4 Flash vs. Nemotron 3.5 Super VL), and cognitive bias research, see:
+
+* [**research/DEVLOG.md**](file:///home/leon/Developer/leonfeng/mini-swe-bench/research/DEVLOG.md): Full development log, engineering chronicles, and empirical studies.
+* [**research/System 1 AI Biases.md**](file:///home/leon/Developer/leonfeng/mini-swe-bench/research/System%201%20AI%20Biases.md): Framework for auditing cognitive biases in fast decision models.
