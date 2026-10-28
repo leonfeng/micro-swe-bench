@@ -7,9 +7,73 @@ Compares configurations: Qwen alone (baseline) vs Clef Flash (System 1) + Qwen (
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
+import math
 from pathlib import Path
+import statistics
 from typing import Any
+
+
+def fisher_exact_2x2(a: int, b: int, c: int, d: int) -> float:
+    """Two-sided Fisher's exact test for a 2x2 contingency table [[a, b], [c, d]]."""
+    n = a + b + c + d
+    if n == 0:
+        return 1.0
+    r1 = a + b
+    r2 = c + d
+    c1 = a + c
+
+    def prob(x: int) -> float:
+        return (math.comb(r1, x) * math.comb(r2, c1 - x)) / math.comb(n, c1)
+
+    p_obs = prob(a)
+    min_x = max(0, c1 - r2)
+    max_x = min(r1, c1)
+    p_two = sum(prob(x) for x in range(min_x, max_x + 1) if prob(x) <= p_obs + 1e-12)
+    return min(1.0, p_two)
+
+
+def exact_paired_sign_flip_p(diffs: list[float]) -> float:
+    """Exact two-sided paired sign-flip permutation p-value across non-zero task differences."""
+    nonzero = [d for d in diffs if abs(d) > 1e-12]
+    if not nonzero:
+        return 1.0
+    m = len(nonzero)
+    if m > 20:
+        # Normal approximation for large M
+        mean_d = statistics.mean(diffs)
+        sd_d = statistics.stdev(diffs)
+        if sd_d == 0:
+            return 1.0
+        z = abs(mean_d) / (sd_d / math.sqrt(len(diffs)))
+        return math.erfc(z / math.sqrt(2.0))
+    obs = abs(sum(nonzero))
+    extreme = sum(
+        1
+        for signs in itertools.product((-1, 1), repeat=m)
+        if abs(sum(s * d for s, d in zip(signs, nonzero))) >= obs - 1e-12
+    )
+    return extreme / (2 ** m)
+
+
+def exact_unpaired_perm_p(x: list[float], y: list[float]) -> float:
+    """Exact two-sided permutation test for difference in means between two run groups."""
+    if len(x) < 2 or len(y) < 2:
+        return 1.0
+    combined = list(x) + list(y)
+    nx = len(x)
+    obs = abs(statistics.mean(x) - statistics.mean(y))
+    total = 0
+    extreme = 0
+    for idx in itertools.combinations(range(len(combined)), nx):
+        idx_set = set(idx)
+        g1 = [combined[i] for i in range(len(combined)) if i in idx_set]
+        g2 = [combined[i] for i in range(len(combined)) if i not in idx_set]
+        if abs(statistics.mean(g1) - statistics.mean(g2)) >= obs - 1e-12:
+            extreme += 1
+        total += 1
+    return extreme / max(total, 1)
 
 
 def load_run(path: Path | str) -> dict[str, Any]:
@@ -325,6 +389,33 @@ def compare_runs(
         summary_parts.append(f"{same_count} Same Partial")
 
     print(f"Summary: {', '.join(summary_parts)}.")
+
+    # Statistical Significance Diagnostics
+    tot_trials_a = sum(len(r.get("tasks", [])) for r in runs_a)
+    tot_trials_b = sum(len(r.get("tasks", [])) for r in runs_b)
+    tot_pass_a = sum(r["summary"]["resolved_tasks"] for r in runs_a)
+    tot_pass_b = sum(r["summary"]["resolved_tasks"] for r in runs_b)
+    p_fisher = fisher_exact_2x2(
+        tot_pass_a, tot_trials_a - tot_pass_a,
+        tot_pass_b, tot_trials_b - tot_pass_b,
+    )
+    task_diffs = []
+    for tid in all_tids:
+        ra = sum(1 for r in runs_a for t in r.get("tasks", []) if t.get("task_id") == tid and t.get("resolved")) / n_a
+        rb = sum(1 for r in runs_b for t in r.get("tasks", []) if t.get("task_id") == tid and t.get("resolved")) / n_b
+        task_diffs.append(rb - ra)
+    p_sign_flip = exact_paired_sign_flip_p(task_diffs)
+    p_perm_runs = exact_unpaired_perm_p(
+        [r["summary"]["pass_at_1"] for r in runs_a],
+        [r["summary"]["pass_at_1"] for r in runs_b],
+    )
+    sig_str = "SIGNIFICANT (p < 0.05)" if p_fisher < 0.05 else "NOT SIGNIFICANT (p >= 0.05)"
+    print("-" * 88)
+    print(
+        f"Statistical Significance (Pass@1): {sig_str} | "
+        f"Fisher exact p={p_fisher:.4f} ({tot_pass_a}/{tot_trials_a} vs {tot_pass_b}/{tot_trials_b}), "
+        f"Task sign-flip p={p_sign_flip:.4f}, Run perm p={p_perm_runs:.4f}"
+    )
     print("=" * 88 + "\n")
 
 
