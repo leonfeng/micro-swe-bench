@@ -112,6 +112,6 @@ Below is the formal statistical evaluation of the two main empirical studies ($N
 
 ## Summary of Minor Code Bugs Found in Repo
 
-1. **Dry-Run Contamination ([`run_eval.py`](../run_eval.py#L635-L637) & [`compare_evals.py`](../compare_evals.py#L41-L117)):** Running `run_eval.py --dry-run` still persists `run_*.json` and overwrites `runs/latest.json` (e.g., `run_20261027_003102_b23aa0eb.json` is a 10-task dry-run with `0/10` resolved), and `compare_evals.py` does not filter out dry runs.
+1. **[FIXED] Dry-Run Contamination ([`run_eval.py`](../run_eval.py#L635-L645) & [`compare_evals.py`](../compare_evals.py#L41-L130)):** Running `run_eval.py --dry-run` no longer persists `run_*.json` or overwrites `runs/latest.json`, and `compare_evals.py` explicitly filters out dry-run records via `is_dry_run()`.
 2. **[FIXED] Broken Links in [`README.md`](../README.md#L262-L263):** Lines 262–263 pointed to `file:///home/leon/Developer/leonfeng/mini-swe-bench/...` instead of relative paths under `micro-swe-bench`.
 3. **Test Tampering Vulnerability ([`harness.py`](../harness.py#L165-L167)):** Before running `verification = run_cmd(task.test_command, cwd=worktree)`, `harness.py` should reset `tests/` (`run_cmd(["git", "checkout", "HEAD", "--", "tests/"], cwd=worktree)`) so agents cannot pass by editing test files.

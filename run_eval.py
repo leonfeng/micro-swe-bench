@@ -526,6 +526,7 @@ def main():
             "model": args.model,
             "suite": args.suite,
             "agent_config": args.agent_config,
+            "dry_run": args.dry_run,
             "clef_url": args.clef_url if args.agent_config == "qwen-clef" else None,
             "base_url": args.base_url,
             "bwrap_enabled": not args.no_bwrap,
@@ -631,14 +632,18 @@ def main():
         results.append(task_record)
         completed_task_ids.add(task_id)
 
-        # Incrementally persist after EVERY single task so progress is never lost
-        current_record = build_current_record()
-        saved_file = save_run_scores(args.output_dir, current_record)
-        print(f"[Persisted] Progress saved to {saved_file}")
+        # Incrementally persist after EVERY single task (unless running in --dry-run mode)
+        if not args.dry_run:
+            current_record = build_current_record()
+            saved_file = save_run_scores(args.output_dir, current_record)
+            print(f"[Persisted] Progress saved to {saved_file}")
 
     final_record = build_current_record()
     print_summary_table(final_record)
-    print(f"\nEvaluation complete. Full run scores saved to: {args.output_dir / 'latest.json'}")
+    if args.dry_run:
+        print("\nDry-run baseline verification complete (no run files written).")
+    else:
+        print(f"\nEvaluation complete. Full run scores saved to: {args.output_dir / 'latest.json'}")
 
 
 if __name__ == "__main__":
