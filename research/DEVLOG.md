@@ -84,14 +84,13 @@ Micro SWE-bench was designed from first principles around three non-negotiable r
 
 ### Phase 4: Hardware Headroom & VRAM Impact Analysis
 * **Experimental Setup**:
-  We compared Qwen 2.5 Coder 32B running under two resource allocations on the same DGX Spark hardware:
+  We compared `RadixArk/Qwen3.8-27B-NVFP4-BF16-LMHead` (with `DFlash2` speculative decoding) running under two resource allocations on the same DGX Spark hardware:
   - **Co-resident**: Qwen allocated ~50 GiB VRAM alongside Clef Flash (~30 GiB).
   - **Dedicated / Sole Resident**: Clef Flash stopped, Qwen allocated ~80 GiB VRAM (default mem fraction 0.8).
-* **Empirical Findings**:
-  - Doubling SGLang's Paged KV Cache pool (~32 GiB $\to$ ~62 GiB) eliminated KV eviction stalls and memory bus contention.
-  - Effective generation throughput jumped **~3.7x** (from 186 tok/s to 681 tok/s).
-  - Pass@1 accuracy surged from **30% (6/20)** under memory contention to **80%–85% (16–17/20)** with full headroom.
-  - *Takeaway*: Open-weight agentic models in multi-turn loops degrade drastically when KV cache evictions force context recalculations. Memory headroom directly correlates with reasoning depth.
+* **Empirical Findings & Methodological Post-Mortem**:
+  - Doubling SGLang's Paged KV Cache pool (~32 GiB $\to$ ~62 GiB) eliminated KV eviction stalls and memory bus contention, jumping effective generation throughput **~3.7x** (from 186 tok/s to 681 tok/s).
+  - While Pass@1 accuracy jumped from **30% (6/20)** in the early co-resident run (`b83aa3bc`) to **80%–85% (16–17/20)** in the sole-resident runs (`e1ed6ebe`, `f6292a13`, `8c756a5b`), trajectory post-mortem revealed a **confounding variable**: `b83aa3bc` was executed *before* commit `289a051` (which fixed the `/home/leon` `cd` path-anchoring trap and added `.venv/bin` to sandbox `PATH`). Of the 14 failures in `b83aa3bc`, 5 were HTTP read timeouts from slower prefill/eviction latency and 7 were caused by the `cd /home/leon` sandbox loop.
+  - *Takeaway*: KV cache eviction degrades *throughput and timeout resilience* rather than altering token logits or intrinsic reasoning depth—confirmed in Phase 6 when co-resident Qwen + Clef achieved 85.0% accuracy once commit `289a051` was applied.
 
 ---
 
@@ -99,7 +98,7 @@ Micro SWE-bench was designed from first principles around three non-negotiable r
 * **Architectural Concept**:
   Inspired by Kahneman's dual-process cognitive theory, we paired:
   - **System 1 (Intuition / Fast Decision)**: `kurcontko/clef-flash-NVFP4-Hybrid` running on `http://0.0.0.0:8000/v1/systemone`. Clef is optimized for non-autoregressive decision making, fast bounded choices, and likelihood scoring.
-  - **System 2 (Deliberative Coder)**: Qwen 2.5 Coder 32B (port 30000), performing deep code search, hypothesis testing, and file editing.
+  - **System 2 (Deliberative Coder)**: `RadixArk/Qwen3.8-27B-NVFP4-BF16-LMHead` (port 30000), performing deep code search, hypothesis testing, and file editing.
 * **The Hard Policy Guard**:
   Initial experiments showed that System 2 models often suffered from overconfidence: Qwen would skip consulting System 1 if it assumed it already knew the answer. We implemented hard enforcement in `WorkspaceTools`:
   - `edit_file` and `write_file` are strictly blocked until `system_one` has been consulted on the triage direction or candidate fix.
@@ -142,16 +141,17 @@ Total Cognitive Biases Detected: 24 (Lapse Rate: 9.7%)
   • Attribute Substitution (Superficial lexical matching)     : 6
 ========================================================================================
 
-Task Highlights:
+Task Highlights (3 Improved, 2 Regressed, 13 Consistent Pass, 2 Consistent Fail):
 - click-progressbar-hidden-bars: 0/3 (0%) for Qwen Alone -> 2/3 (66.7%) for Paired (+2)
 - click-fish-multiline-completion: 2/3 (66.7%) -> 3/3 (100%) (+1)
 - click-parameter-source-eager-callbacks: 2/3 (66.7%) -> 3/3 (100%) (+1)
+- click-synopsis-choice-double-brackets: 3/3 (100%) -> 2/3 (66.7%) (-1)
+- click-param-type-info-dict-no-name: 3/3 (100%) -> 2/3 (66.7%) (-1)
 ```
 
 **Key Takeaways**:
-- System 1 guidance unblocked pathological deadlocks: Qwen alone was completely incapable of solving `click-progressbar-hidden-bars` (0/3), looping endlessly on terminal escape sequences. System 1 directed exploration to the correct abstraction layer, converting it to a 66.7% pass rate.
-- Cognitive bias lapses were low (9.7%), with overconfidence being the predominant lapse type.
-- Latency and token overhead (+33% runtime, +37% tokens) reflect the cost of deliberation and counterfactual probe validation.
+- **Statistical Significance**: The $+3.3\%$ aggregate Pass@1 difference (`49/60` vs. `51/60`) is **not statistically significant** (Fisher's exact $p = 0.807$, paired task $t = 0.698, p = 0.494$; Welch's run-level $t = 0.633, p = 0.581$), whereas the token spend overhead ($+36.9\%$, Welch's $t = 7.45, p = 0.003$) and turn count increase ($+3.7$ turns/task, $p = 0.018$) are statistically significant.
+- System 1 guidance helped on specific deadlocks like `click-progressbar-hidden-bars` (`0/3` $\to$ `2/3`), but introduced regressions on 2 previously consistent tasks (`click-synopsis-choice-double-brackets` and `click-param-type-info-dict-no-name`).
 
 ---
 

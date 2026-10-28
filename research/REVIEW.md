@@ -10,7 +10,7 @@
 2. **Scientific Soundness:** **Mixed — several serious methodological flaws and confounded variables undermine key experimental claims.** Specifically:
    - **[FIXED] Pre-applied tests & localization leakage** turned what [`research/BRIEF.md`](BRIEF.md) described as a root-cause localization benchmark into a guided patch-synthesis task. Rewrote all 30 task prompts in [`run_eval.py`](../run_eval.py) to remove oracle file/method/implementation spoilers, and removed target test file spoilers from [`harness.py`](../harness.py).
    - **[FIXED] Unprotected `tests/` directory** allowed agents to modify existing tests (`tests/test_imports.py`), which occurred in 6 "resolved" tasks in Study 2. Now blocked in `WorkspaceTools`, mounted read-only in `BwrapSandbox`, reset via `git checkout HEAD -- tests/` in `harness.py`, and verified alongside `tests/test_imports.py`.
-   - **Phase 4 (VRAM / KV Cache Headroom)** suffers from a **severe confounding variable**: the jump from 30% (`6/20`) to 80–85% (`16–17/20`) was caused primarily by fixing the `/home/leon` `cd` path-anchoring bug and `PATH` environment in commit `289a051` right before the sole-resident runs, not by KV cache capacity increasing "reasoning depth."
+   - **[FIXED] Phase 4 (VRAM / KV Cache Headroom)** suffered from a **severe confounding variable**: the jump from 30% (`6/20`) to 80–85% (`16–17/20`) was caused primarily by fixing the `/home/leon` `cd` path-anchoring bug and `PATH` environment in commit `289a051` right before the sole-resident runs, not by KV cache capacity increasing "reasoning depth." Documented and corrected in [`research/DEVLOG.md`](DEVLOG.md).
    - **[FIXED] Cognitive Bias Probes ([`clef.py`](../clef.py))** and System 1 stage enforcement ([`agent.py`](../agent.py)) contained regex, calibration, lapse-rate, and runtime contamination flaws, which have been resolved.
 3. **Statistical Significance:**
    - **Study 1 (Qwen Alone `81.7%` vs. Clef + Qwen `85.0%`, $N=3 \times 20$):** **Not statistically significant** under any parametric or non-parametric test ($p = 0.49\text{–}0.81$ for accuracy). Only token overhead ($+36.9\%$, Welch's $t = 7.45, p = 0.003$) and turn count ($+3.7$ turns/task, Welch's $t = 5.14, p = 0.018$) are statistically significant.
@@ -31,7 +31,7 @@ In [`run_eval_task`](../harness.py#L160-L168), after `agent_fn` completes, the h
 * In **6 out of 10 resolved runs** on those tasks in Study 2 (2/3 DeepSeek V4 Flash runs: `da8e12ce`, `6e98a3c2`; and 4/4 Nemotron 3.5 Super VL runs: `9196c0a9` $\times 2$, `bb147cac`, `b4f54e7b`), the models placed `import difflib` at the top of the module, saw `tests/test_imports.py` fail when running full `pytest`, and **edited `tests/test_imports.py` to add `'difflib'` to `ALLOWED_IMPORTS`**.
 * If `tests/` is reset to `HEAD` and `tests/test_imports.py` is enforced, DeepSeek V4 Flash drops from **36.7% (`11/30`) to 30.0% (`9/30`)** and Nemotron 3.5 Super VL drops from **70.0% (`21/30`) to 56.7% (`17/30`)**.
 
-### 1.3 Confounded Variable in Phase 4 (VRAM & KV Cache Headroom Claim)
+### 1.3 [FIXED] Confounded Variable in Phase 4 (VRAM & KV Cache Headroom Claim)
 [`research/DEVLOG.md`](DEVLOG.md#L85-L95) claims that increasing Qwen's VRAM allocation from ~50 GiB (co-resident with Clef Flash) to ~80 GiB (sole resident) eliminated KV cache evictions and caused Pass@1 accuracy to surge from **30% (`6/20` in `b83aa3bc`) to 80–85% (`16–17/20` in `e1ed6ebe`, `f6292a13`, `8c756a5b`)**, concluding:
 > *"Open-weight agentic models in multi-turn loops degrade drastically when KV cache evictions force context recalculations. Memory headroom directly correlates with reasoning depth."*
 
@@ -53,8 +53,8 @@ Inspecting [`agent.py`](../agent.py) and [`clef.py`](../clef.py) revealed severa
 4. **[FIXED] Conflated Lapse Rate & Runtime Contamination:**
    - [`ClefBiasMetrics.bias_lapse_rate`](../clef.py#L65-L72) now tracks `biased_calls_count` (decisions exhibiting $\ge 1$ cognitive bias) divided by `total_calls`, preventing double-counting when anchoring and framing co-occur on the same call.
    - [`WorkspaceTools.system_one`](../agent.py#L375-L410) no longer injects `[System 1 Metacognitive Notice]` into System 2's prompt and subtracts counterfactual `probe_overhead_seconds` from the benchmark task duration in [`harness.py`](../harness.py#L180-L195).
-5. **Selective Reporting in DEVLOG Study 1:**
-   - [`DEVLOG.md`](DEVLOG.md#L145-L148) lists 3 "Task Highlights" where `qwen-clef` improved (`+2, +1, +1`), but omits the 2 tasks where `qwen-clef` **regressed** (`click-synopsis-choice-double-brackets`: `3/3 -> 2/3` and `click-param-type-info-dict-no-name`: `3/3 -> 2/3`).
+5. **[FIXED] Selective Reporting in DEVLOG Study 1:**
+   - [`DEVLOG.md`](DEVLOG.md#L145-L160) now reports the 2 regressed tasks alongside the 3 improved tasks as well as the formal statistical significance results ($p = 0.807$).
 
 ---
 
