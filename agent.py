@@ -81,13 +81,18 @@ class BwrapSandbox:
                 "bwrap",
                 "--ro-bind", "/", "/",
                 "--bind", str(self.workspace_root), str(self.workspace_root),
+            ]
+            tests_dir = self.workspace_root / "tests"
+            if tests_dir.is_dir():
+                cmd.extend(["--ro-bind", str(tests_dir), str(tests_dir)])
+            cmd.extend([
                 "--dev", "/dev",
                 "--proc", "/proc",
                 "--setenv", "PATH", path_env,
                 "--setenv", "PYTHONPATH", python_path,
                 "--chdir", str(self.workspace_root),
                 "bash", "-c", command,
-            ]
+            ])
             return subprocess.run(
                 cmd,
                 capture_output=True,
@@ -241,6 +246,13 @@ class WorkspaceTools:
 
         try:
             target = self._resolve(path)
+            if target.is_relative_to(self.root / "tests"):
+                self.stats.invalid_tool_calls += 1
+                self.stats.tool_errors += 1
+                return (
+                    f"Error: Modifying test files under 'tests/' ('{path}') is not permitted. "
+                    "Fix the application implementation under 'src/' so that the tests pass unmodified."
+                )
             if not target.is_file():
                 self.stats.tool_errors += 1
                 return f"Error: File '{path}' does not exist."
@@ -281,6 +293,13 @@ class WorkspaceTools:
 
         try:
             target = self._resolve(path)
+            if target.is_relative_to(self.root / "tests"):
+                self.stats.invalid_tool_calls += 1
+                self.stats.tool_errors += 1
+                return (
+                    f"Error: Modifying test files under 'tests/' ('{path}') is not permitted. "
+                    "Fix the application implementation under 'src/' so that the tests pass unmodified."
+                )
             target.parent.mkdir(parents=True, exist_ok=True)
             encoded = content.encode("utf-8")
             target.write_bytes(encoded)
