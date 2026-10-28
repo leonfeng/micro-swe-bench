@@ -169,6 +169,7 @@ def compare_runs(
 
     # Extract Clef bias statistics from B
     clef_calls = 0
+    biased_calls = 0
     anchoring_biases = 0
     framing_biases = 0
     overconfidence_biases = 0
@@ -179,6 +180,7 @@ def compare_runs(
         bias_sum = r.get("summary", {}).get("clef_bias_summary", {})
         if bias_sum:
             clef_calls += bias_sum.get("total_calls", 0)
+            biased_calls += bias_sum.get("biased_calls_count", bias_sum.get("total_biases_detected", 0))
             anchoring_biases += bias_sum.get("anchoring_bias_count", 0)
             framing_biases += bias_sum.get("framing_bias_count", 0)
             overconfidence_biases += bias_sum.get("overconfidence_count", 0)
@@ -188,6 +190,7 @@ def compare_runs(
             for t in r.get("tasks", []):
                 m = t.get("scores", {}).get("clef_bias_metrics", {})
                 clef_calls += m.get("total_calls", 0)
+                biased_calls += m.get("biased_calls_count", m.get("total_biases_detected", 0))
                 anchoring_biases += m.get("anchoring_bias_count", 0)
                 framing_biases += m.get("framing_bias_count", 0)
                 overconfidence_biases += m.get("overconfidence_count", 0)
@@ -228,12 +231,12 @@ def compare_runs(
 
     # Clef Flash Cognitive Bias Diagnostics
     if clef_calls > 0:
-        lapse_rate = (total_biases / clef_calls) * 100
+        lapse_rate = (biased_calls / clef_calls) * 100
         print("\n" + "=" * 88)
         print("CLEF FLASH (SYSTEM 1) COGNITIVE BIAS REPORT")
         print("=" * 88)
         print(f"Total System 1 Decisions: {clef_calls:,}")
-        print(f"Total Cognitive Biases Detected: {total_biases:,} (Lapse Rate: {lapse_rate:.1f}%)")
+        print(f"Total Cognitive Biases Detected: {total_biases:,} across {biased_calls:,} calls (Lapse Rate: {lapse_rate:.1f}%)")
         print("-" * 88)
         print(f"  • Anchoring Bias / Primacy Effect (Option order sensitivity): {anchoring_biases}")
         print(f"  • Framing Effect (Surface wording / format sensitivity)     : {framing_biases}")

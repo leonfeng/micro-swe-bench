@@ -503,15 +503,17 @@ def main():
         avg_turns = total_turns / max(total_tasks, 1)
 
         clef_calls = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("total_calls", 0) for r in results)
+        biased_calls = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("biased_calls_count", 0) for r in results)
         anchoring_cnt = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("anchoring_bias_count", 0) for r in results)
         framing_cnt = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("framing_bias_count", 0) for r in results)
         overconf_cnt = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("overconfidence_count", 0) for r in results)
         attr_sub_cnt = sum(r.get("scores", {}).get("clef_bias_metrics", {}).get("attribute_substitution_count", 0) for r in results)
         total_biases = anchoring_cnt + framing_cnt + overconf_cnt + attr_sub_cnt
-        bias_lapse_rate = round(total_biases / max(clef_calls, 1), 3)
+        bias_lapse_rate = round(biased_calls / max(clef_calls, 1), 3)
 
         clef_bias_summary = {
             "total_calls": clef_calls,
+            "biased_calls_count": biased_calls,
             "total_biases_detected": total_biases,
             "bias_lapse_rate": bias_lapse_rate,
             "anchoring_bias_count": anchoring_cnt,

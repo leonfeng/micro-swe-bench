@@ -182,12 +182,19 @@ def run_eval_task(
         elif isinstance(agent_output, dict):
             agent_scores = agent_output
 
+        probe_overhead = (
+            agent_scores.get("clef_bias_metrics", {}).get("probe_overhead_seconds", 0.0)
+            if isinstance(agent_scores, dict)
+            else 0.0
+        )
+        effective_duration = max(0.0, duration - probe_overhead)
+
         scores = {
             "task_id": task.task_id,
             "baseline_failed": True,
             "resolved": resolved,
             "test_tampered": test_tampered,
-            "duration_seconds": round(duration, 2),
+            "duration_seconds": round(effective_duration, 2),
             **agent_scores,
         }
 
@@ -198,7 +205,7 @@ def run_eval_task(
             agent_patch=agent_patch,
             stdout=verification.stdout,
             stderr=verification.stderr,
-            duration_seconds=round(duration, 2),
+            duration_seconds=round(effective_duration, 2),
             scores=scores,
         )
 

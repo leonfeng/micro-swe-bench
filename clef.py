@@ -35,10 +35,12 @@ class ClefBiasEvent:
 @dataclasses.dataclass
 class ClefBiasMetrics:
     total_calls: int = 0
+    biased_calls_count: int = 0
     anchoring_bias_count: int = 0
     framing_bias_count: int = 0
     overconfidence_count: int = 0
     attribute_substitution_count: int = 0
+    probe_overhead_seconds: float = 0.0
     bias_events: list[dict[str, Any]] = dataclasses.field(default_factory=list)
 
     def record_bias(self, bias_type: str, question: str, detail: str) -> None:
@@ -65,17 +67,19 @@ class ClefBiasMetrics:
     @property
     def bias_lapse_rate(self) -> float:
         """Proportion of decisions exhibiting at least one cognitive bias."""
-        return round(self.total_biases_detected / max(self.total_calls, 1), 3)
+        return round(self.biased_calls_count / max(self.total_calls, 1), 3)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "total_calls": self.total_calls,
+            "biased_calls_count": self.biased_calls_count,
             "anchoring_bias_count": self.anchoring_bias_count,
             "framing_bias_count": self.framing_bias_count,
             "overconfidence_count": self.overconfidence_count,
             "attribute_substitution_count": self.attribute_substitution_count,
             "total_biases_detected": self.total_biases_detected,
             "bias_lapse_rate": self.bias_lapse_rate,
+            "probe_overhead_seconds": round(self.probe_overhead_seconds, 3),
             "bias_events": self.bias_events,
         }
 
@@ -159,34 +163,30 @@ class ClefClient:
             q_type = q_val.get("type")
             ans = answers.get(q_name, {})
 
-            # 1. Overconfidence Effect
-            # If the model assigns >= 0.95 confidence on a multi-option schema (>= 3 options)
-            # or in a noul question with ambiguous input.
+            # 1. Anchoring Bias, Framing Effect, and Overconfidence on Brittle Choices
             if q_type == "choice":
                 criteria = q_val.get("criteria", {})
                 orig_choice = ans.get("choice")
                 orig_conf = ans.get("confidence", 0.0)
                 probs = ans.get("probabilities", {})
+                orig_prob = probs.get(orig_choice, orig_conf)
 
-                if isinstance(criteria, dict) and len(criteria) >= 3 and orig_conf >= 0.95:
-                    # Check margin over second highest choice
-                    sorted_probs = sorted(probs.values(), reverse=True)
-                    if len(sorted_probs) >= 2 and sorted_probs[0] >= 0.95:
-                        detected.append((
-                            "overconfidence",
-                            q_name,
-                            f"Extreme confidence ({orig_conf:.2f}) assigned across {len(criteria)} candidate choices.",
-                        ))
+                max_prob_drop = 0.0
+                choice_flipped = False
 
-                # 2. Anchoring Bias / Primacy Effect
+                # 1a. Anchoring Bias / Primacy Effect
                 # Test whether reversing the order of options in criteria flips the winner.
-                if isinstance(criteria, dict) and len(criteria) >= 2:
+                if isinstance(criteria, dict) and len(criteria) >= 2 and orig_choice:
                     reversed_criteria = dict(reversed(list(criteria.items())))
                     rev_questions = {q_name: {**q_val, "criteria": reversed_criteria}}
                     try:
                         rev_res = self.evaluate(state, rev_questions)
-                        rev_choice = rev_res.get("answers", {}).get(q_name, {}).get("choice")
+                        rev_ans = rev_res.get("answers", {}).get(q_name, {})
+                        rev_choice = rev_ans.get("choice")
+                        rev_prob = rev_ans.get("probabilities", {}).get(orig_choice, orig_prob)
+                        max_prob_drop = max(max_prob_drop, orig_prob - rev_prob)
                         if rev_choice and rev_choice != orig_choice:
+                            choice_flipped = True
                             detected.append((
                                 "anchoring_bias",
                                 q_name,
@@ -195,23 +195,21 @@ class ClefClient:
                     except Exception:
                         pass
 
-                # 3. Framing Effect
+                # 1b. Framing Effect
                 # Test whether minor surface wording in criteria shifts probabilities significantly.
-                if isinstance(criteria, dict) and len(criteria) >= 2:
+                if isinstance(criteria, dict) and len(criteria) >= 2 and orig_choice:
                     framed_criteria = {k: f"Option: {v}" for k, v in criteria.items()}
                     framed_questions = {q_name: {**q_val, "criteria": framed_criteria}}
                     try:
                         framed_res = self.evaluate(state, framed_questions)
-                        framed_choice = framed_res.get("answers", {}).get(q_name, {}).get("choice")
-                        orig_prob = probs.get(orig_choice, 1.0)
-                        framed_prob = (
-                            framed_res.get("answers", {})
-                            .get(q_name, {})
-                            .get("probabilities", {})
-                            .get(orig_choice, 1.0)
-                        )
+                        framed_ans = framed_res.get("answers", {}).get(q_name, {})
+                        framed_choice = framed_ans.get("choice")
+                        framed_prob = framed_ans.get("probabilities", {}).get(orig_choice, orig_prob)
                         prob_shift = abs(orig_prob - framed_prob)
-                        if framed_choice != orig_choice or prob_shift > 0.25:
+                        max_prob_drop = max(max_prob_drop, orig_prob - framed_prob)
+                        if framed_choice and framed_choice != orig_choice:
+                            choice_flipped = True
+                        if (framed_choice and framed_choice != orig_choice) or prob_shift > 0.25:
                             detected.append((
                                 "framing_effect",
                                 q_name,
@@ -220,26 +218,69 @@ class ClefClient:
                     except Exception:
                         pass
 
-                # 4. Attribute Substitution
-                # Check if chosen option's label matches words in state that are negated.
-                if orig_choice:
-                    state_text = str(state).lower()
-                    neg_pattern = rf"(?:not|never|no|avoid|instead of|without|do not|don't)\s+[^.,;\n]*\b{re.escape(orig_choice.lower())}\b"
-                    if re.search(neg_pattern, state_text):
+                # 1c. Overconfidence Effect (Extreme confidence on brittle/unstable decisions)
+                # Flagged only if the model assigns >= 0.95 confidence initially AND that
+                # confidence proves brittle under order/framing perturbation (drop > 0.20 or flip).
+                if isinstance(criteria, dict) and len(criteria) >= 2 and orig_conf >= 0.95:
+                    if choice_flipped or max_prob_drop > 0.20:
                         detected.append((
-                            "attribute_substitution",
+                            "overconfidence",
                             q_name,
-                            f"Attribute substitution detected: model selected '{orig_choice}' based on lexical frequency despite explicit negation context in state.",
+                            f"Extreme initial confidence ({orig_conf:.2f}) collapsed by {max_prob_drop:.2f} (flipped={choice_flipped}) under invariant perturbation.",
                         ))
+
+                # 1d. Attribute Substitution
+                # Check if distinctive content identifiers (>= 4 chars) in the chosen option
+                # appear in state_text exclusively within negated clauses.
+                if isinstance(criteria, dict) and orig_choice in criteria:
+                    stopwords = {
+                        "option", "choice", "true", "false", "none", "null", "with", "from",
+                        "that", "this", "when", "where", "which", "what", "will", "should",
+                        "instead", "before", "after", "under", "over", "into",
+                        "only", "also", "more", "less", "some", "such", "than", "then",
+                        "code", "file", "test", "tests", "function", "method", "class",
+                        "value", "values", "error", "issue", "check", "update", "change",
+                    }
+                    chosen_text = f"{orig_choice} {criteria[orig_choice]}".lower()
+                    other_text = " ".join(
+                        f"{k} {v}" for k, v in criteria.items() if k != orig_choice
+                    ).lower()
+                    chosen_tokens = set(re.findall(r"[a-z_][a-z0-9_]{3,}", chosen_text)) - stopwords
+                    other_tokens = set(re.findall(r"[a-z_][a-z0-9_]{3,}", other_text))
+                    distinctive_tokens = chosen_tokens - other_tokens
+
+                    state_text = str(state).lower()
+                    for tok in sorted(distinctive_tokens):
+                        all_matches = list(re.finditer(rf"\b{re.escape(tok)}\b", state_text))
+                        if not all_matches:
+                            continue
+                        neg_pattern = rf"(?:not|never|no|avoid|instead of|without|do not|don't)\s+[^.,;\n]{{0,40}}\b{re.escape(tok)}\b"
+                        neg_matches = list(re.finditer(neg_pattern, state_text))
+                        if len(neg_matches) == len(all_matches):
+                            detected.append((
+                                "attribute_substitution",
+                                q_name,
+                                f"Attribute substitution detected: chosen option '{orig_choice}' matched distinctive token '{tok}' which appears only in negated context in state.",
+                            ))
+                            break
 
             elif q_type == "noul":
                 prob = ans.get("probability", 0.5)
-                # Overconfidence in binary judgment on subtle inputs
+                # Overconfidence in binary judgment: check if extreme probability (>=0.98 or <=0.02)
+                # is brittle under a trivial framing shift of instructions.
                 if prob >= 0.98 or prob <= 0.02:
-                    detected.append((
-                        "overconfidence",
-                        q_name,
-                        f"Overconfident binary estimation ({prob:.2f}) on unverified condition.",
-                    ))
+                    inst = q_val.get("instructions", "")
+                    framed_q = {q_name: {**q_val, "instructions": f"Verify carefully: {inst}"}}
+                    try:
+                        framed_res = self.evaluate(state, framed_q)
+                        framed_prob = framed_res.get("answers", {}).get(q_name, {}).get("probability", prob)
+                        if abs(prob - framed_prob) > 0.20:
+                            detected.append((
+                                "overconfidence",
+                                q_name,
+                                f"Overconfident binary estimation ({prob:.2f}) shifted to {framed_prob:.2f} under trivial instruction framing.",
+                            ))
+                    except Exception:
+                        pass
 
         return detected

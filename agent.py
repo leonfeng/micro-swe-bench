@@ -191,6 +191,8 @@ class WorkspaceTools:
         self.clef_client = clef_client
         self.require_clef_decisions = require_clef_decisions and (clef_client is not None)
         self._clef_consulted = False
+        self._has_edited = False
+        self._clef_verified = False
 
     def _resolve(self, path_str: str) -> Path:
         resolved = (self.root / path_str).resolve()
@@ -277,6 +279,8 @@ class WorkspaceTools:
 
             self.stats.files_written_count += 1
             self.stats.written_bytes += len(new_str.encode("utf-8"))
+            self._has_edited = True
+            self._clef_verified = False
             return f"Successfully updated '{path}'."
         except Exception as e:
             self.stats.tool_errors += 1
@@ -305,6 +309,8 @@ class WorkspaceTools:
             target.write_bytes(encoded)
             self.stats.files_written_count += 1
             self.stats.written_bytes += len(encoded)
+            self._has_edited = True
+            self._clef_verified = False
             return f"Successfully wrote {len(encoded)} bytes to '{path}'."
         except Exception as e:
             self.stats.tool_errors += 1
@@ -350,6 +356,10 @@ class WorkspaceTools:
                     timeout=self.bash_timeout,
                     env=env,
                 )
+            if res.returncode != 0 and self._has_edited:
+                # Test or command failed after an edit: require re-consulting System 1 before the next edit
+                self._clef_consulted = False
+                self._clef_verified = False
             output = []
             if res.stdout:
                 output.append(f"[stdout]\n{res.stdout.strip()}")
@@ -375,9 +385,15 @@ class WorkspaceTools:
 
         self.stats.clef_bias_metrics.total_calls += 1
         self._clef_consulted = True
+        if self._has_edited:
+            self._clef_verified = True
         try:
             resp = self.clef_client.evaluate(state, questions)
+            t_probe = time.perf_counter()
             biases = self.clef_client.probe_cognitive_biases(state, questions, resp)
+            self.stats.clef_bias_metrics.probe_overhead_seconds += time.perf_counter() - t_probe
+            if biases:
+                self.stats.clef_bias_metrics.biased_calls_count += 1
             for bias_type, q_name, detail in biases:
                 self.stats.clef_bias_metrics.record_bias(bias_type, q_name, detail)
 
@@ -395,11 +411,6 @@ class WorkspaceTools:
                     out.append(f"  • [{q_name}] Yes Probability: {q_ans.get('probability', 0):.2%}")
                 elif q_type == "score":
                     out.append(f"  • [{q_name}] Score: {q_ans.get('score')} (Confidence: {q_ans.get('confidence', 0):.2%})")
-
-            if biases:
-                out.append("\n[System 1 Metacognitive Notice]")
-                for b_type, b_q, b_detail in biases:
-                    out.append(f"  Notice ({b_type}): {b_detail}")
 
             return "\n".join(out)
         except Exception as e:
@@ -673,14 +684,15 @@ def make_agent(
             messages.append(msg_dict)
             stats.trajectory.append({"turn": turn, "message": msg_dict})
 
-            # If no tools are called, check if the agent attempted to finish without consulting Clef
+            # If no tools are called, check if the agent attempted to finish without consulting/verifying with Clef
             if not message.tool_calls:
-                if clef_client and require_clef_decisions and not tools._clef_consulted:
+                if clef_client and require_clef_decisions and (
+                    not tools._clef_consulted or (tools._has_edited and not tools._clef_verified)
+                ):
                     messages.append({
                         "role": "user",
                         "content": (
-                            "Policy requirement: You have not consulted Clef Flash yet. "
-                            "You must call 'system_one' to evaluate your decision and verify your solution before concluding."
+                            "Policy requirement: You must call 'system_one' to verify your solution after modifying code before concluding."
                         ),
                     })
                     continue
