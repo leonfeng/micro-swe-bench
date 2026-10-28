@@ -222,6 +222,21 @@ I didn't bother with System 1 + DS4/Nemotron studies because Nemotron was the cl
 
 ---
 
+### Phase 9: Methodological Hardening & Clean-Slate Hard Suite Evaluation (`Qwen3.8-27B`)
+
+Following a rigorous methodological and statistical audit (see [`research/REVIEW.md`](REVIEW.md)), we hardened the evaluation harness to eliminate localization spoilers and reward hacking:
+1. **De-Biased Task Prompts (`run_eval.py`)**: Rewrote all 30 task prompts to describe user-observable symptoms and behavioral requirements without leaking target `src/` file paths, internal helper names, or implementation recipes.
+2. **No Test-Path or Git-History Spoilers (`harness.py`, `agent.py`)**: Removed target test file paths from the agent prompt (requiring `pytest -q` across the full suite) and blocked `git show` / `git log -p` inspection of prior commits.
+3. **Read-Only `tests/` Protection & Lazy-Import Verification (`agent.py`, `harness.py`)**: Mounted `tests/` read-only in `BwrapSandbox`, blocked writes to `tests/` in `WorkspaceTools`, enforced `git checkout HEAD -- tests/` prior to verification, and added mandatory `tests/test_imports.py` verification.
+
+**Clean-Slate `RadixArk/Qwen3.8-27B-NVFP4-BF16-LMHead` ($N=3$ Runs on `--suite hard`)**:
+- **Run 1 (`cfaaf48e`)**: `7/10` (`70.0%`) | `21.3` avg turns | `3,368,215` tokens | `73m 0s`
+- **Run 2 (`eb6e3dea`)**: `4/10` (`40.0%`) | `18.8` avg turns | `2,651,394` tokens | `70m 45s`
+- **Run 3 (`800d60e5`)**: `5/10` (`50.0%`) | `18.9` avg turns | `3,084,245` tokens | `68m 23s`
+- **Aggregate ($N=3$)**: **`53.3%` Pass@1 (`16/30`, peaking at `7/10`, `8/10` Pass@3)** with **`0/30` test-tampering incidents**.
+
+---
+
 ## 3. Operational Reference for Future LLMs
 
 When modifying or extending this codebase in future sessions, adhere to these technical contracts:
