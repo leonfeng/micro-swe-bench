@@ -333,6 +333,14 @@ class WorkspaceTools:
                     f"You are already in the repository root. Run commands using relative paths."
                 )
 
+        # Guard against inspecting prior commit patches (e.g. git show HEAD or git diff HEAD~1)
+        if re.search(r"\bgit\s+(?:show\b|log\b[^\n;&|]*-(?:p|u)\b|diff\s+HEAD[~^])", clean_cmd):
+            self.stats.tool_errors += 1
+            return (
+                "Error: Inspecting prior git commit patches is not allowed. "
+                "Run `pytest` to inspect failing tests and use `git diff HEAD` to view your own changes."
+            )
+
         repeated = False
         if self._last_command is not None and clean_cmd == self._last_command:
             self.stats.repeated_commands_count += 1

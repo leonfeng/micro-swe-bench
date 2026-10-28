@@ -26,175 +26,159 @@ CLICK_TASKS = [
         "task_id": "click-synopsis-choice-double-brackets",
         "fix_commit": "762c97e",
         "issue": (
-            "Fix CLI usage synopsis for optional arguments producing double square brackets "
-            "`[[a|b|c]]...` whose type already brackets their metavar (e.g. `Choice` or `DateTime`). "
-            "Ensure outer brackets are reused rather than duplicated."
+            "CLI usage synopsis for optional or variadic arguments produces redundant double square brackets "
+            "(e.g. `[[a|b|c]]...` or `[[%Y-%m-%d]]`) when the parameter's type already encloses its metavar in brackets."
         ),
     },
     {
         "task_id": "click-flag-value-type-condition",
         "fix_commit": "4fd2fea",
         "issue": (
-            "When defining an option with `is_flag=True` and an explicit `type` is provided "
-            "(e.g., `type=bool` or `click.BOOL`), `flag_value` is not properly defaulted to "
-            "`not self.default`. Ensure `flag_value` is correctly assigned."
+            "When an option is configured with `is_flag=True` and an explicit `type` is also passed "
+            "(such as `type=bool`, `type=click.BOOL`, or `type=str`), the flag's value when invoked is not "
+            "properly derived from its default."
         ),
     },
     {
         "task_id": "click-style-copy-paste-errors",
         "fix_commit": "05b795c",
         "issue": (
-            "In `click.style()`, the ANSI escape code mappings for text formatting styles have "
-            "copy-paste errors for `overline` (which improperly mapped to italic) and `italic` "
-            "(which improperly mapped to dim). Correct the style mapping dictionary to use valid ANSI codes."
+            "ANSI text styling produces incorrect escape codes when `overline` or `italic` formatting "
+            "is requested."
         ),
     },
     {
         "task_id": "click-short-help-abbreviation",
         "fix_commit": "f67c2bb",
         "issue": (
-            "In `click.utils.make_default_short_help()`, abbreviations that end right before sentence "
-            "punctuation or exceed `max_len` are not cleanly formatted. Ensure `make_default_short_help()` "
-            "truncates cleanly with an ellipsis without leaving orphaned trailing punctuation."
+            "Generating short help text from command docstrings truncates awkwardly or leaves trailing "
+            "punctuation when sentences contain abbreviations with periods or exceed the maximum length."
         ),
     },
     {
         "task_id": "click-sentinel-copy-pickle",
         "fix_commit": "f58ca3e",
         "issue": (
-            "The internal `click._utils._Sentinel` singleton objects do not support `copy.copy()`, "
-            "`copy.deepcopy()`, and `pickle.dumps()`. Implement the required dunder methods "
-            "(`__copy__`, `__deepcopy__`, `__reduce__`) on `_Sentinel` so sentinel members survive serialization."
+            "Internal sentinel singleton values (such as `UNSET` / `FLAG_NEEDS_VALUE`) do not preserve "
+            "their singleton identity when copied (`copy.copy`, `copy.deepcopy`) or pickled (`pickle.dumps` / `pickle.loads`)."
         ),
     },
     {
         "task_id": "click-param-named-help",
         "fix_commit": "b67832c",
         "issue": (
-            "If a custom command defines an explicit argument or option named `help`, Click's internal "
-            "parsing conflicts with the built-in help option handling. Allow user parameters named `help` "
-            "to parse correctly without being shadowed by default help logic."
+            "When a command defines a user argument or option named `help`, invoking the command fails "
+            "or conflicts with the built-in `--help` option handling."
         ),
     },
     {
         "task_id": "click-argument-param-collision-warning",
         "fix_commit": "3495fba",
         "issue": (
-            "In `Command._check_multivalue_parameters()`, if an argument name collides with another "
-            "parameter name, emit an explicit user warning rather than failing silently or causing ambiguous parsing."
+            "When a command defines multiple parameters or arguments that share the same internal parameter name, "
+            "Click does not warn the developer about the parameter collision."
         ),
     },
     {
         "task_id": "click-style-color-validation",
         "fix_commit": "07c909f",
         "issue": (
-            "`click.style()` allows arbitrary color strings without validating against supported ANSI "
-            "color names, and fails to handle an explicit `black` color argument properly. Validate color names "
-            "and ensure `fg='black'` and `bg='black'` produce valid ANSI escape codes."
+            "Text styling does not properly validate color names or handle explicit `'black'` foreground/background "
+            "colors consistently."
         ),
     },
     {
         "task_id": "click-package-name-resolution",
         "fix_commit": "bec5928",
         "issue": (
-            "In `@click.version_option()`, package name resolution fails when the imported module's "
-            "name differs from the top-level distribution package name. Improve `_detect_program_name` to "
-            "correctly resolve package metadata."
+            "Using `@click.version_option()` without an explicit package name fails to detect the version when "
+            "the top-level import module name differs from the installed distribution package name."
         ),
     },
     {
         "task_id": "click-deprecated-label-formatting",
         "fix_commit": "82f377c",
         "issue": (
-            "In `src/click/core.py`, when formatting help records for deprecated commands or options, "
-            "the `(Deprecated)` label formatting is appended without proper spacing or internationalization handling. "
-            "Ensure deprecated labels are formatted cleanly in option help."
+            "Deprecated commands and options do not format their deprecation notice cleanly in generated help output."
         ),
     },
     {
         "task_id": "click-fish-multiline-completion",
         "fix_commit": "b7e5fd4",
         "issue": (
-            "In `src/click/shell_completion.py`, Fish shell completions fail when option help text contains "
-            "newlines, causing invalid syntax in the generated Fish completion script. Sanitize help strings "
-            "by replacing newlines with spaces for Fish completion."
+            "Fish shell completion fails with invalid syntax when a command or option help message spans multiple lines."
         ),
     },
     {
         "task_id": "click-parameter-source-eager-callbacks",
         "fix_commit": "7d05a59",
         "issue": (
-            "`ctx.get_parameter_source()` returns an incorrect parameter source during eager callback "
-            "execution because the parameter source map is updated after rather than before eager callbacks run. "
-            "Ensure parameter sources are recorded before triggering callbacks."
+            "Querying the parameter source inside an eager option callback returns the wrong source because "
+            "the source is recorded too late during parameter processing."
         ),
     },
     {
         "task_id": "click-choice-shell-completion-normalization",
         "fix_commit": "32ae2ac",
         "issue": (
-            "When generating shell autocompletion for a `click.Choice` parameter with `case_sensitive=False`, "
-            "matching does not respect `normalize_choice()`. Ensure shell completions utilize `Choice.normalize_choice()`."
+            "Shell tab-completion for `click.Choice` parameters does not respect case-insensitivity or "
+            "`case_sensitive=False` normalization when matching candidate completions."
         ),
     },
     {
         "task_id": "click-help-formatter-write-usage",
         "fix_commit": "0551bf5",
         "issue": (
-            "In `src/click/formatting.py`, `HelpFormatter.write_usage()` emits spurious trailing spaces "
-            "and improper line wrapping when `prefix` or usage pieces are empty. Ensure usage lines are "
-            "cleanly formatted without spurious whitespace."
+            "Formatting command usage output produces spurious whitespace or improper wrapping when the usage prefix "
+            "or arguments are empty."
         ),
     },
     {
         "task_id": "click-show-defaults-flag-default-map",
         "fix_commit": "bc16dbf",
         "issue": (
-            "In `Option.get_help_record()`, when `show_default=True` is used with a flag option and a "
-            "value is supplied via `default_map`, the default value is displayed incorrectly or omitted. "
-            "Ensure default map values are properly formatted for flags."
+            "When `show_default=True` is set on a flag option and a default value is provided via `default_map`, "
+            "the help output displays the wrong default or omits it."
         ),
     },
     {
         "task_id": "click-empty-string-default-option",
         "fix_commit": "61f8101",
         "issue": (
-            "When an option has `show_default=True` and its default value is the empty string `\"\"`, "
-            "`Option.get_help_record()` omits the default because `if default:` evaluates to False. "
-            "Ensure empty strings are displayed as `\"\"` in default help text."
+            "When an option has `show_default=True` and its default value is an empty string `\"\"`, "
+            "the default value is omitted from the help text instead of being shown."
         ),
     },
     {
         "task_id": "click-command-name-suffix-stripping",
         "fix_commit": "1496837",
         "issue": (
-            "When a command name is auto-generated from a Python function name ending in `_cmd` or `_command`, "
-            "strip the suffix so that `foo_cmd` generates command name `foo` instead of `foo-cmd`."
+            "When a command name is inferred from a Python callback function whose name ends with `_cmd` or `_command` "
+            "(or a group ending with `_grp` / `_group`), the suffix is not stripped when generating the CLI command name."
         ),
     },
     {
         "task_id": "click-param-type-info-dict-no-name",
         "fix_commit": "e003331",
         "issue": (
-            "Calling `ParamType.to_info_dict()` on a custom `ParamType` subclass that does not define a "
-            "`name` attribute raises an `AttributeError`. Ensure `to_info_dict()` handles missing or `None` "
-            "name attributes gracefully."
+            "Serializing a custom parameter type via `to_info_dict()` raises an `AttributeError` if the custom subclass "
+            "does not define a `name` attribute."
         ),
     },
     {
         "task_id": "click-is-bool-flag-evaluation",
         "fix_commit": "ee56925",
         "issue": (
-            "In `Option`, `self.is_bool_flag` can evaluate to `True` even when `is_flag=False` if "
-            "`self.default` is a boolean. Ensure `is_bool_flag` is strictly `False` when `is_flag=False`."
+            "An option configured with `is_flag=False` can still be treated as a boolean flag if its `default` value "
+            "happens to be a boolean."
         ),
     },
     {
         "task_id": "click-progressbar-hidden-bars",
         "fix_commit": "e745081",
         "issue": (
-            "In `click.progressbar()`, when `hidden=True` is passed or output is not a tty, certain update "
-            "and render calls still execute terminal operations. Ensure hidden progress bars completely skip rendering."
+            "When a progress bar is created with `hidden=True` or when output is not a terminal, updating and finishing "
+            "the progress bar still performs unnecessary rendering or terminal output operations."
         ),
     },
 ]
@@ -205,81 +189,80 @@ HARD_TASKS = [
         "task_id": "click-nosuchcommand-fuzzy-suggestions",
         "fix_commit": "831c8f0",
         "issue": (
-            "When an unknown command or subcommand is invoked, Click should suggest the closest "
-            "matching valid command names using `difflib` suggestions via `NoSuchCommand` exception, "
-            "rather than only outputting a generic error."
+            "When an unknown subcommand is invoked on a group, Click raises a generic `UsageError` instead of a dedicated "
+            "`NoSuchCommand` exception that suggests close matching command names."
         ),
     },
     {
         "task_id": "click-nonflag-option-empty-value",
         "fix_commit": "d314f45",
         "issue": (
-            "Allow providing a non-flag option without an explicit value on the CLI. If a non-flag option "
-            "is passed without a parameter value, fallback to its configured `flag_value` or prompt."
+            "Options configured with both `is_flag=False` and a `flag_value` cannot be passed on the command line "
+            "without an explicit argument to use their `flag_value` or trigger prompting."
         ),
     },
     {
         "task_id": "click-suggest-possible-options-difflib",
         "fix_commit": "27ec938",
         "issue": (
-            "In `OptionParser`, when an unknown long option is encountered (e.g. `--verison`), suggest "
-            "the closest matching registered long option names (e.g. `--version`) using `difflib.get_close_matches()`."
+            "When an unknown long option is passed on the CLI (such as a typo like `--verison` instead of `--version`), "
+            "Click only suggests prefix matches rather than close fuzzy matches."
         ),
     },
     {
         "task_id": "click-decorator-optional-parentheses",
         "fix_commit": "74e7f70",
         "issue": (
-            "Allow `@click.command` and `@click.group` decorators to be used without parentheses "
-            "(e.g. `@click.command` directly decorating a function, without requiring `@click.command()`)."
+            "Click command and group decorators require parentheses (`@click.command()`) and fail if applied directly "
+            "to a function without parentheses (`@click.command`)."
         ),
     },
     {
         "task_id": "click-close-contexts-shell-completion",
         "fix_commit": "0ef55fd",
         "issue": (
-            "During shell completion generation, multiple nested `Context` instances are created to "
-            "traverse subcommands and options. Ensure all spawned contexts are explicitly closed to prevent resource leaks."
+            "During shell completion resolution, `Context` objects created while traversing commands and subcommands "
+            "are not closed, leaving context resources open."
         ),
     },
     {
         "task_id": "click-zsh-completion-colons",
         "fix_commit": "a1235aa",
         "issue": (
-            "In `ZshComplete`, completion entries containing colons (`:`) corrupt Zsh shell completion display "
-            "because colons are treated as description delimiters. Properly escape colons in completion candidates and help text."
+            "Zsh shell completion output breaks when a completion item value contains a colon (`:`), because Zsh "
+            "interprets unescaped colons as the delimiter between the value and its description."
         ),
     },
     {
         "task_id": "click-fish-completion-quoted-parameters",
         "fix_commit": "701b313",
         "issue": (
-            "In `FishComplete`, parameter completions that contain quotes or escape characters produce invalid "
-            "Fish completion syntax. Ensure shell parameters and help strings are safely escaped."
+            "Fish shell completion script generation does not properly quote or escape parameter values and descriptions "
+            "containing quotes or special characters."
         ),
     },
     {
         "task_id": "click-flag-envvar-type-reconciliation",
         "fix_commit": "9caedb9",
         "issue": (
-            "Reconcile environment variable values with `default`, `flag_value`, and explicit `type` parameters "
-            "for flag options. Ensure truthy and falsy envvar values do not invert flag states unexpectedly."
+            "Reading flag option values from environment variables produces inconsistent results when combined with "
+            "non-boolean `flag_value`, `default`, or explicit `type` settings."
         ),
     },
     {
         "task_id": "click-powershell-shell-completion",
         "fix_commit": "27b3ee2",
         "issue": (
-            "Add built-in PowerShell shell completion support in `shell_completion.py` so Click commands "
-            "can generate PowerShell completion scripts alongside Bash, Zsh, and Fish."
+            "Click supports Bash, Zsh, and Fish shell completion, but lacks built-in PowerShell (`powershell`) "
+            "shell completion support."
         ),
     },
     {
         "task_id": "click-gc-borrowed-stdout",
         "fix_commit": "051bb0f",
         "issue": (
-            "In `_termui_impl.py` and `utils.py`, avoid letting the Python garbage collector close a borrowed "
-            "`sys.stdout` file descriptor when wrapped streams are destroyed."
+            "When `get_pager_file()` or `echo_via_pager()` falls back to a borrowed stdout stream (for example when "
+            "`PAGER` points to a missing executable on a TTY), garbage collection of the wrapper closes the caller's underlying stdout stream."
         ),
     },
 ]

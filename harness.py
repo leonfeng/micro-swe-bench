@@ -135,24 +135,19 @@ def run_eval_task(
             )
 
         # 3. Invoke the Agent
-        # Provide the issue text, the failing test command, and guidance to the agent
-        display_args = ["pytest"]
-        for arg in task.test_command:
-            if arg == sys.executable or arg == "-m" or arg == "pytest":
-                continue
-            display_args.append(arg)
-        test_cmd_str = " ".join(display_args)
+        # Provide the issue text and general workflow without leaking target test or source file paths
+        test_cmd_str = "pytest -q -W ignore::pytest.PytestRemovedIn10Warning"
 
         prompt = (
             f"Issue to resolve:\n{task.issue_text}\n\n"
-            f"A reproduction test has been added to the repository that exposes this issue.\n"
-            f"You can run the failing test with:\n"
+            f"A reproduction test has been added to the test suite that exposes this issue.\n"
+            f"You can run the test suite with:\n"
             f"  {test_cmd_str}\n\n"
             f"Workflow:\n"
-            f"1. Run the test command via `run_bash` to inspect the failure output and stack trace.\n"
-            f"2. Inspect the relevant source implementation files under `src/` using `read_file`.\n"
-            f"3. Make targeted, surgical fixes using `edit_file`.\n"
-            f"4. Re-run the test command to verify that all tests pass without regressions.\n"
+            f"1. Run the test suite via `run_bash` to identify the failing test(s) and inspect the traceback.\n"
+            f"2. Locate and inspect the relevant source implementation files under `src/` using `read_file`.\n"
+            f"3. Make targeted, surgical fixes under `src/` using `edit_file` (do not modify `tests/`).\n"
+            f"4. Re-run the test suite to verify that all tests pass without regressions.\n"
             f"5. Once tests pass, respond with a final summary."
         )
         agent_output = agent_fn(worktree, prompt)

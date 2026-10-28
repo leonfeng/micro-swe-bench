@@ -8,7 +8,7 @@
 
 1. **Engineering Quality:** As a fast local prototyping harness, the core architecture ([`harness.py`](../harness.py), [`task_loader.py`](../task_loader.py), [`agent.py`](../agent.py)) is well-engineered—using detached `git worktree` isolation, fail-first baseline assertions (`baseline_failed=True`), `PYTHONPATH` injection, and `bwrap` filesystem sandboxing.
 2. **Scientific Soundness:** **Mixed — several serious methodological flaws and confounded variables undermine key experimental claims.** Specifically:
-   - **Pre-applied tests & localization leakage** turn what [`research/BRIEF.md`](BRIEF.md) describes as a root-cause localization benchmark into a guided patch-synthesis task.
+   - **[FIXED] Pre-applied tests & localization leakage** turned what [`research/BRIEF.md`](BRIEF.md) described as a root-cause localization benchmark into a guided patch-synthesis task. Rewrote all 30 task prompts in [`run_eval.py`](../run_eval.py) to remove oracle file/method/implementation spoilers, and removed target test file spoilers from [`harness.py`](../harness.py).
    - **[FIXED] Unprotected `tests/` directory** allowed agents to modify existing tests (`tests/test_imports.py`), which occurred in 6 "resolved" tasks in Study 2. Now blocked in `WorkspaceTools`, mounted read-only in `BwrapSandbox`, reset via `git checkout HEAD -- tests/` in `harness.py`, and verified alongside `tests/test_imports.py`.
    - **Phase 4 (VRAM / KV Cache Headroom)** suffers from a **severe confounding variable**: the jump from 30% (`6/20`) to 80–85% (`16–17/20`) was caused primarily by fixing the `/home/leon` `cd` path-anchoring bug and `PATH` environment in commit `289a051` right before the sole-resident runs, not by KV cache capacity increasing "reasoning depth."
    - **[FIXED] Cognitive Bias Probes ([`clef.py`](../clef.py))** and System 1 stage enforcement ([`agent.py`](../agent.py)) contained regex, calibration, lapse-rate, and runtime contamination flaws, which have been resolved.
@@ -20,14 +20,10 @@
 
 ## Part 1: Is the Methodology Scientifically Sound?
 
-### 1.1 Localization Leakage & Pre-Applied Reproduction Tests
-In [`research/BRIEF.md`](BRIEF.md#L13), the benchmark is designed to expose *"Repo navigation discipline... and root-cause localization"*. However, two implementation choices largely eliminate localization difficulty:
-* **Oracle Prompt Descriptions ([`run_eval.py`](../run_eval.py#L24-L285)):** Rather than using authentic GitHub issue descriptions written before the fix was known, the `issue` strings in [`CLICK_TASKS`](../run_eval.py#L24-L200) and [`HARD_TASKS`](../run_eval.py#L203-L285) were authored *post-hoc* from the commits and frequently name the exact target file, class, method, and implementation recipe—e.g.:
-  * *"The internal `click._utils._Sentinel` singleton objects do not support `copy.copy()`, `copy.deepcopy()`, and `pickle.dumps()`. Implement the required dunder methods (`__copy__`, `__deepcopy__`, `__reduce__`) on `_Sentinel`..."*
-  * *"In `Command._check_multivalue_parameters()`..."*
-  * *"In `OptionParser`, when an unknown long option is encountered... using `difflib.get_close_matches()`."*
-  * *"In `_termui_impl.py` and `utils.py`, avoid letting the Python garbage collector close a borrowed `sys.stdout`..."*
-* **Pre-Applied Test Patch & Explicit Test Command ([`harness.py`](../harness.py#L99-L157)):** Standard SWE-bench withholds `test_patch` until post-agent evaluation so the agent must reproduce the bug and cannot read the ground-truth assertions. [`run_eval_task`](../harness.py#L91-L193) applies and commits `task.test_patch` *before* invoking the agent and hands the agent the exact test file command (`pytest -q tests/test_...`). The agent can simply read the newly added test assertions in `tests/` to see the expected function signatures and edge cases.
+### 1.1 [FIXED] Localization Leakage & Pre-Applied Reproduction Tests
+In [`research/BRIEF.md`](BRIEF.md#L13), the benchmark is designed to expose *"Repo navigation discipline... and root-cause localization"*. Previously, two implementation choices largely eliminated localization difficulty (now resolved):
+* **[FIXED] Oracle Prompt Descriptions ([`run_eval.py`](../run_eval.py#L24-L285)):** All 30 `issue` strings in [`CLICK_TASKS`](../run_eval.py#L24-L200) and [`HARD_TASKS`](../run_eval.py#L203-L285) have been rewritten as user-facing bug reports / behavioral requirements without naming target `src/` files, internal helper methods, or step-by-step fix recipes.
+* **[FIXED] Explicit Test File Spoiler in Prompt ([`harness.py`](../harness.py#L137-L152)):** [`run_eval_task`](../harness.py#L91-L193) no longer hands the agent the exact target test file path in the prompt; the agent must run `pytest -q` across the test suite to identify the failing test(s) and localize the root cause in `src/`.
 
 ### 1.2 [FIXED] Unprotected Test Suite & Reward Hacking (Test Tampering)
 In [`run_eval_task`](../harness.py#L160-L168), after `agent_fn` completes, the harness runs `task.test_command` directly in the modified worktree without resetting `tests/` (`git checkout HEAD -- tests/`) and without running the full regression suite (`pytest` on all `tests/`).
