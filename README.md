@@ -259,5 +259,5 @@ Each file contains:
 
 For detailed technical rationales, hardware headroom analyses (VRAM & SGLang KV caching), empirical trial findings (Qwen + Clef Flash vs. Qwen Solo, DeepSeek V4 Flash vs. Nemotron 3.5 Super VL), and cognitive bias research, see:
 
-* [**research/DEVLOG.md**](file:///home/leon/Developer/leonfeng/mini-swe-bench/research/DEVLOG.md): Full development log, engineering chronicles, and empirical studies.
-* [**research/System 1 AI Biases.md**](file:///home/leon/Developer/leonfeng/mini-swe-bench/research/System%201%20AI%20Biases.md): Framework for auditing cognitive biases in fast decision models.
+* [**research/DEVLOG.md**](research/DEVLOG.md): Full development log, engineering chronicles, and empirical studies.
+* [**research/System 1 AI Biases.md**](research/System%201%20AI%20Biases.md): Framework for auditing cognitive biases in fast decision models.
