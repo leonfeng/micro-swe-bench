@@ -244,6 +244,12 @@ Following a rigorous methodological and statistical audit (see [`research/REVIEW
   - **Runtime & Timeout Impact**: Runtime increased by **`+66.6%`** (`70m 42s` $\to$ `117m 45s`, Welch's $t = 6.60, p = 0.018$), and 3-attempt LLM timeout aborts doubled from `5/30` (solo) to `11/30` (co-resident paired), causing the regressions on `click-decorator-optional-parentheses` (`2/3` $\to$ `0/3`) and `click-gc-borrowed-stdout` (`3/3` $\to$ `2/3`).
   - **Corrected Cognitive Bias Rate**: Across `58` System 1 decisions, Clef Flash exhibited **`0` anchoring, `0` framing, and `0` brittle overconfidence lapses**, and only **`2/58` (`3.4%`)** attribute substitution lapses.
 
+**Clean-Slate `DeepSeek V4 Flash` ($N=3$ Runs on `--suite hard`)**:
+- **Run 1 (`f4838f42`)**: `5/10` (`50.0%`) | `23.2` avg turns | `3,167,810` tokens | `53m 10s`
+- **Run 2 (`0dd4d150`)**: `6/10` (`60.0%`) | `21.9` avg turns | `2,776,144` tokens | `47m 23s`
+- **Run 3 (`3bf5204c`)**: `4/10` (`40.0%`) | `22.7` avg turns | `4,447,172` tokens | `44m 9s`
+- **Aggregate ($N=3$)**: **`50.0%` Pass@1 (`15/30`, peaking at `6/10`)** in **`48m 14s` avg runtime** (`-31.8%` faster than `Qwen3.8-27B Solo`, $p = 0.005$) with **`0/30` test-tampering incidents** (solving `click-suggest-possible-options-difflib` `3/3` via lazy function-scoped imports and `click-close-contexts-shell-completion` `2/3`).
+
 ---
 
 ## 3. Operational Reference for Future LLMs

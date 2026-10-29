@@ -148,6 +148,32 @@ With Clef Flash (`kurcontko/clef-flash-NVFP4-Hybrid` on port 8000) and `RadixArk
   1. **No Accuracy Benefit from Mandatory System 1 Gating on Hard Tasks:** Forcing System 2 (`Qwen3.8-27B`) to consult System 1 (`Clef Flash`) before edits and before completion did not improve accuracy (`43.3%` vs. `53.3%`, $p = 0.606$). Instead, the two tasks that regressed (`click-decorator-optional-parentheses`: `2/3` $\to$ `0/3`, and `click-gc-borrowed-stdout`: `3/3` $\to$ `2/3`) failed specifically because co-resident memory contention and longer multi-turn contexts triggered 180s HTTP read timeouts mid-trajectory (`11/30` tasks aborted on 3x timeout vs. `5/30` in solo mode).
   2. **De-Biased Cognitive Bias Probe Results:** Once the false-positive regex (matching option `"A"` as the English article `"a"`) and uncalibrated overconfidence threshold were fixed in [`clef.py`](../clef.py), Clef Flash exhibited a **`3.4%` call lapse rate (`2/58` calls)**, with **zero** anchoring, framing, or brittle overconfidence lapses.
 
+### 3.3 [COMPLETED] `DeepSeek V4 Flash` ($N=3$ Runs on Hard Suite)
+With `deepseek-v4-flash` served via `ds4-server` on `http://127.0.0.1:8000/v1` against the hardened harness:
+
+* **Runs (`ds4-alone` on `--suite hard`):**
+  * Run 1 (`f4838f42`): **5/10 (`50.0%`)** | Avg Turns: `23.2` | Tokens: `3,167,810` | Time: `3190.0s` (`53.2m`) | Tampered: `0`
+  * Run 2 (`0dd4d150`): **6/10 (`60.0%`)** | Avg Turns: `21.9` | Tokens: `2,776,144` | Time: `2842.5s` (`47.4m`) | Tampered: `0`
+  * Run 3 (`3bf5204c`): **4/10 (`40.0%`)** | Avg Turns: `22.7` | Tokens: `4,447,172` | Time: `2649.2s` (`44.2m`) | Tampered: `0`
+* **Aggregate Metrics ($N=3$):**
+  * **Pass@1 Accuracy:** **`50.0%` $\pm 10.0\%$ (`15/30` trials, `5.0/10` avg, `6/10` unique tasks solved at Pass@3)** — up from `36.7%` (`30.0%` strict) in the pre-hardening evaluation.
+  * **Test Tampering Rate:** **`0.0%` (`0/30` trials)** — previously tampered on `2/30` trials (`click-suggest-possible-options-difflib`); with `tests/` mounted read-only, `deepseek-v4-flash` cleanly placed `import difflib` inside the method scope (`3/3` passed).
+  * **Runtime & Comparison vs. `Qwen3.8-27B Solo`:**
+    * Pass@1 Accuracy is statistically indistinguishable from `Qwen3.8-27B Solo` (`50.0%` vs. `53.3%`, Fisher's exact $p = 1.000$, task sign-flip $p = 1.000$).
+    * Wall-clock runtime averaged **`48m 13.9s` $\pm 4.6\text{m}$**, which is **`31.8%` faster** than `Qwen3.8-27B Solo` (`70m 41.8s`, Welch $t = -7.62, p = 0.005$).
+    * Solved `click-close-contexts-shell-completion` (`2/3` vs. `0/3` previously), while `click-decorator-optional-parentheses` (`0/3` vs. `2/3` for Qwen) remained unsolved by DeepSeek V4 Flash without prompt file-path spoilers.
+  * **Per-Task Resolution ($N=3$):**
+    * `click-suggest-possible-options-difflib`: `3/3` (`100%`)
+    * `click-zsh-completion-colons`: `3/3` (`100%`)
+    * `click-powershell-shell-completion`: `3/3` (`100%`)
+    * `click-gc-borrowed-stdout`: `3/3` (`100%`)
+    * `click-close-contexts-shell-completion`: `2/3` (`66.7%`)
+    * `click-fish-completion-quoted-parameters`: `1/3` (`33.3%`)
+    * `click-nosuchcommand-fuzzy-suggestions`: `0/3` (`0%`)
+    * `click-nonflag-option-empty-value`: `0/3` (`0%`)
+    * `click-decorator-optional-parentheses`: `0/3` (`0%`)
+    * `click-flag-envvar-type-reconciliation`: `0/3` (`0%`)
+
 ---
 
 ## Summary of Minor Code Bugs Found in Repo
