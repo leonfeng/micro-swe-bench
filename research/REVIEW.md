@@ -174,6 +174,41 @@ With `deepseek-v4-flash` served via `ds4-server` on `http://127.0.0.1:8000/v1` a
     * `click-decorator-optional-parentheses`: `0/3` (`0%`)
     * `click-flag-envvar-type-reconciliation`: `0/3` (`0%`)
 
+### 3.4 [COMPLETED] `Nemotron 3.5 Super VL` ($N=3$ Runs on Hard Suite) & Final 4-Configuration Comparison
+With `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4` (`nemotron-3.5-super-vl`) served via vLLM on port 8000 against the hardened harness:
+
+* **Runs (`nemotron-alone` on `--suite hard`):**
+  * Run 1 (`e9fdbc05`): **8/10 (`80.0%`)** | Avg Turns: `19.8` | Tokens: `3,890,617` | Time: `2682.8s` (`44.7m`) | Tampered: `0`
+  * Run 2 (`1d3b5b58`): **8/10 (`80.0%`)** | Avg Turns: `19.9` | Tokens: `3,112,450` | Time: `1974.8s` (`32.9m`) | Tampered: `0`
+  * Run 3 (`6f213f24`): **7/10 (`70.0%`)** | Avg Turns: `20.8` | Tokens: `3,122,569` | Time: `1937.0s` (`32.3m`) | Tampered: `0`
+* **Aggregate Metrics ($N=3$):**
+  * **Pass@1 Accuracy:** **`76.7%` $\pm 5.8\%$ (`23/30` trials, `7.67/10` avg, `8/10` unique tasks solved at Pass@3)** — **improving** from `70.0%` (`56.7%` strict) in the pre-hardening evaluation.
+  * **Test Tampering Rate:** **`0.0%` (`0/30` trials)** — previously tampered with `tests/test_imports.py` on `4/30` trials (`click-nosuchcommand-fuzzy-suggestions` and `click-suggest-possible-options-difflib`); with `tests/` mounted read-only and `tests/test_imports.py` enforced, Nemotron cleanly scoped `from difflib import get_close_matches` inside the functions (`2/3` and `3/3` passed).
+  * **Per-Task Resolution ($N=3$):**
+    * `click-suggest-possible-options-difflib`: `3/3` (`100%`)
+    * `click-decorator-optional-parentheses`: `3/3` (`100%`)
+    * `click-close-contexts-shell-completion`: `3/3` (`100%`)
+    * `click-zsh-completion-colons`: `3/3` (`100%`)
+    * `click-fish-completion-quoted-parameters`: `3/3` (`100%`)
+    * `click-powershell-shell-completion`: `3/3` (`100%`)
+    * `click-gc-borrowed-stdout`: `3/3` (`100%`)
+    * `click-nosuchcommand-fuzzy-suggestions`: `2/3` (`66.7%`)
+    * `click-nonflag-option-empty-value`: `0/3` (`0%`)
+    * `click-flag-envvar-type-reconciliation`: `0/3` (`0%`)
+
+#### Complete Clean-Slate Hard Suite Leaderboard ($N=3$ Runs / 30 Trials per Configuration)
+
+| Configuration | Pass@1 ($\text{Mean} \pm \text{SD}$) | Pass@3 | Avg Runtime / Run | Avg Turns / Task | Avg Tokens / Run | Test Tampering |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1. `Nemotron 3.5 Super VL` (`nemotron-alone`)** | **`76.7%` $\pm 5.8\%$ (`23/30`)** | **`8/10`** | **`36m 38.2s` $\pm 7.0\text{m}$** | **`20.2` $\pm 0.6$** | `3,375,212` $\pm 446\text{k}$ | **`0/30` (`0%`)** |
+| **2. `Qwen3.8-27B Solo` (`qwen-alone`)** | **`53.3%` $\pm 15.3\%$ (`16/30`)** | **`8/10`** | `70m 41.8s` $\pm 2.3\text{m}$ | **`19.7` $\pm 1.4$** | **`3,034,618` $\pm 361\text{k}$** | **`0/30` (`0%`)** |
+| **3. `DeepSeek V4 Flash` (`ds4-alone`)** | **`50.0%` $\pm 10.0\%$ (`15/30`)** | `6/10` | `48m 13.9s` $\pm 4.6\text{m}$ | `22.6` $\pm 0.7$ | `3,463,708` $\pm 874\text{k}$ | **`0/30` (`0%`)** |
+| **4. `Clef + Qwen3.8-27B` (`qwen-clef`)** | **`43.3%` $\pm 11.5\%$ (`13/30`)** | `7/10` | `117m 45.0s` $\pm 12.1\text{m}$ | `20.7` $\pm 1.1$ | `3,434,506` $\pm 185\text{k}$ | **`0/30` (`0%`)** |
+
+* **Clean-Slate Study 2 Statistical Summary (`Nemotron 3.5 Super VL` vs. `DeepSeek V4 Flash`):**
+  * **Pass@1 Accuracy (`76.7%` vs. `50.0%`, `+26.7%`):** Significant at the run level (**Welch's $t = 4.000, df = 3.20, p = 0.024$**), with marginal exact significance on pooled trials (Fisher's exact $p = 0.0596$, `23/30` vs. `15/30`) because DeepSeek V4 Flash improved from `36.7%` to `50.0%` (`4/4` non-tied tasks strictly favored Nemotron: `click-decorator-optional-parentheses` `+3`, `click-nosuchcommand-fuzzy-suggestions` `+2`, `click-fish-completion-quoted-parameters` `+2`, `click-close-contexts-shell-completion` `+1`).
+  * **Speed & Turn Efficiency:** Nemotron completed runs **`24.0%` faster** (`36m 38.2s` vs. `48m 13.9s`) and **`48.2%` faster** than `Qwen3.8-27B Solo` (`36m 38.2s` vs. `70m 41.8s`, **Welch's $t = -8.01, p = 0.008$**), while using significantly fewer turns per task than DeepSeek V4 Flash (`20.2` vs. `22.6`, **Welch's $t = -4.92, p = 0.008$**).
+
 ---
 
 ## Summary of Minor Code Bugs Found in Repo

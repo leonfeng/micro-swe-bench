@@ -222,7 +222,7 @@ I didn't bother with System 1 + DS4/Nemotron studies because Nemotron was the cl
 
 ---
 
-### Phase 9: Methodological Hardening & Clean-Slate Hard Suite Evaluation (`Qwen3.8-27B`)
+### Phase 9: Methodological Hardening & Clean-Slate Hard Suite Re-Evaluation (All 4 Configurations, $N=3$)
 
 Following a rigorous methodological and statistical audit (see [`research/REVIEW.md`](REVIEW.md)), we hardened the evaluation harness to eliminate localization spoilers and reward hacking:
 1. **De-Biased Task Prompts (`run_eval.py`)**: Rewrote all 30 task prompts to describe user-observable symptoms and behavioral requirements without leaking target `src/` file paths, internal helper names, or implementation recipes.
@@ -249,6 +249,15 @@ Following a rigorous methodological and statistical audit (see [`research/REVIEW
 - **Run 2 (`0dd4d150`)**: `6/10` (`60.0%`) | `21.9` avg turns | `2,776,144` tokens | `47m 23s`
 - **Run 3 (`3bf5204c`)**: `4/10` (`40.0%`) | `22.7` avg turns | `4,447,172` tokens | `44m 9s`
 - **Aggregate ($N=3$)**: **`50.0%` Pass@1 (`15/30`, peaking at `6/10`)** in **`48m 14s` avg runtime** (`-31.8%` faster than `Qwen3.8-27B Solo`, $p = 0.005$) with **`0/30` test-tampering incidents** (solving `click-suggest-possible-options-difflib` `3/3` via lazy function-scoped imports and `click-close-contexts-shell-completion` `2/3`).
+
+**Clean-Slate `Nemotron 3.5 Super VL` ($N=3$ Runs on `--suite hard`)**:
+- **Run 1 (`e9fdbc05`)**: `8/10` (`80.0%`) | `19.8` avg turns | `3,890,617` tokens | `44m 43s`
+- **Run 2 (`1d3b5b58`)**: `8/10` (`80.0%`) | `19.9` avg turns | `3,112,450` tokens | `32m 55s`
+- **Run 3 (`6f213f24`)**: `7/10` (`70.0%`) | `20.8` avg turns | `3,122,569` tokens | `32m 17s`
+- **Aggregate ($N=3$)**: **`76.7%` Pass@1 (`23/30`, peaking at `8/10`, `8/10` Pass@3)** in **`36m 38s` avg runtime** with **`0/30` test-tampering incidents**.
+- **Clean-Slate Study 2 Comparison (`deepseek-v4-flash` vs. `nemotron-3.5-super-vl`, $N=3$)**:
+  - **Pass@1 Accuracy**: `50.0%` (`15/30`) vs. `76.7%` (`23/30`) — Delta: **`+26.7%`** (Run-level Welch's $t = 4.000, p = 0.024$; pooled Fisher's exact $p = 0.0596$; `4/4` non-tied tasks improved in Nemotron's favor).
+  - **Speed & Efficiency**: Nemotron ran **`24.0%` faster** than DeepSeek V4 Flash (`36m 38s` vs. `48m 14s`) and **`48.2%` faster** than Qwen3.8-27B Solo (`36m 38s` vs. `70m 42s`, $p = 0.008$), using significantly fewer turns per task than DeepSeek V4 Flash (`20.2` vs. `22.6`, $p = 0.008$).
 
 ---
 
