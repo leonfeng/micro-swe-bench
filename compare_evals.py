@@ -218,6 +218,12 @@ def compare_runs(
     if label_b is None:
         m_b = runs_b[0].get("model") or runs_b[0].get("agent_config") or "Run B"
         label_b = Path(m_b).name if "/" in m_b else m_b
+    if label_a == label_b:
+        cfg_a = runs_a[0].get("agent_config") or classify_run_config(runs_a[0])
+        cfg_b = runs_b[0].get("agent_config") or classify_run_config(runs_b[0])
+        if cfg_a != cfg_b:
+            label_a = f"{label_a} ({cfg_a})"
+            label_b = f"{label_b} ({cfg_b})"
 
     # Calculate aggregate averages for A
     pass_a = sum(r["summary"]["pass_at_1"] for r in runs_a) / n_a

@@ -235,6 +235,15 @@ Following a rigorous methodological and statistical audit (see [`research/REVIEW
 - **Run 3 (`800d60e5`)**: `5/10` (`50.0%`) | `18.9` avg turns | `3,084,245` tokens | `68m 23s`
 - **Aggregate ($N=3$)**: **`53.3%` Pass@1 (`16/30`, peaking at `7/10`, `8/10` Pass@3)** with **`0/30` test-tampering incidents**.
 
+**Clean-Slate `Clef Flash + Qwen3.8-27B` ($N=3$ Runs on `--suite hard`)**:
+- **Run 1 (`4cdc7ae8`)**: `5/10` (`50.0%`) | `20.8` avg turns | `3,356,623` tokens | `106m 55s` | `16` Clef calls (`1` biased)
+- **Run 2 (`b0feb275`)**: `3/10` (`30.0%`) | `19.6` avg turns | `3,301,441` tokens | `115m 27s` | `23` Clef calls (`1` biased)
+- **Run 3 (`6997bdfc`)**: `5/10` (`50.0%`) | `21.8` avg turns | `3,645,456` tokens | `130m 53s` | `19` Clef calls (`0` biased)
+- **Aggregate Comparison (`qwen-alone` vs. `qwen-clef` on `--suite hard`, $N=3$)**:
+  - **Pass@1 Accuracy**: `53.3%` (`16/30`) vs. `43.3%` (`13/30`) — Delta: **`-10.0%`** (**not statistically significant**, Fisher's exact $p = 0.6058$, paired sign-flip $p = 0.5000$).
+  - **Runtime & Timeout Impact**: Runtime increased by **`+66.6%`** (`70m 42s` $\to$ `117m 45s`, Welch's $t = 6.60, p = 0.018$), and 3-attempt LLM timeout aborts doubled from `5/30` (solo) to `11/30` (co-resident paired), causing the regressions on `click-decorator-optional-parentheses` (`2/3` $\to$ `0/3`) and `click-gc-borrowed-stdout` (`3/3` $\to$ `2/3`).
+  - **Corrected Cognitive Bias Rate**: Across `58` System 1 decisions, Clef Flash exhibited **`0` anchoring, `0` framing, and `0` brittle overconfidence lapses**, and only **`2/58` (`3.4%`)** attribute substitution lapses.
+
 ---
 
 ## 3. Operational Reference for Future LLMs

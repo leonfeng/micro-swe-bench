@@ -127,6 +127,27 @@ Following the methodological and harness fixes above (de-biased prompts in [`run
     * `click-nonflag-option-empty-value`: `0/3` (`0%`)
     * `click-flag-envvar-type-reconciliation`: `0/3` (`0%`)
 
+### 3.2 [COMPLETED] `Clef Flash + Qwen3.8-27B` ($N=3$ Runs on Hard Suite) & Clean-Slate Study 1 Comparison
+With Clef Flash (`kurcontko/clef-flash-NVFP4-Hybrid` on port 8000) and `RadixArk/Qwen3.8-27B-NVFP4-BF16-LMHead` (co-resident on port 30000) running against the fixed harness and corrected bias probes ([`clef.py`](../clef.py), [`agent.py`](../agent.py)):
+
+* **Runs (`qwen-clef` on `--suite hard`):**
+  * Run 1 (`4cdc7ae8`): **5/10 (`50.0%`)** | Avg Turns: `20.8` | Tokens: `3,356,623` | Time: `6415.2s` (`106.9m`) | Clef Calls: `16` (Biased: `1`)
+  * Run 2 (`b0feb275`): **3/10 (`30.0%`)** | Avg Turns: `19.6` | Tokens: `3,301,441` | Time: `6927.2s` (`115.5m`) | Clef Calls: `23` (Biased: `1`)
+  * Run 3 (`6997bdfc`): **5/10 (`50.0%`)** | Avg Turns: `21.8` | Tokens: `3,645,456` | Time: `7852.6s` (`130.9m`) | Clef Calls: `19` (Biased: `0`)
+
+| Metric | Qwen3.8-27B Solo ($N=3$) | Clef + Qwen3.8-27B ($N=3$) | Delta | Statistical Significance |
+| :--- | :--- | :--- | :--- | :--- |
+| **Pass@1 Accuracy** | **`53.3%` $\pm 15.3\%$ (`16/30`)** | **`43.3%` $\pm 11.5\%$ (`13/30`)** | **`-10.0%`** | **Not Significant** (Fisher $p = 0.606$, Sign-flip $p = 0.500$, Welch $t = -0.905, p = 0.421$) |
+| **Total Runtime / Run** | **`70m 41.8s` $\pm 2.3\text{m}$** | **`117m 45.0s` $\pm 12.1\text{m}$** | **`+66.6%`** | **Significant** (Welch $t = 6.60, p = 0.018$) |
+| **Average Turns / Task** | **`19.7` $\pm 1.4$** | **`20.7` $\pm 1.1$** | **`+1.1`** | **Not Significant** (Welch $t = 1.03, p = 0.364$) |
+| **Total Token Spend / Run** | **`3,034,618` $\pm 361\text{k}$** | **`3,434,506` $\pm 185\text{k}$** | **`+13.2%`** | **Not Significant** (Welch $t = 1.71, p = 0.186$) |
+| **3-Attempt Timeout Aborts** | `5 / 30` tasks (`16.7%`) | `11 / 30` tasks (`36.7%`) | `+6` timeouts | Co-resident KV cache contention + extra turns doubled timeout aborts |
+| **Clef Cognitive Bias Lapse Rate** | — | **`3.4%` (`2 / 58` calls, `3` flags)** | — | `0` anchoring, `0` framing, `0` brittle overconfidence, `3` attribute substitution |
+
+* **Key Findings from Clean-Slate Comparison:**
+  1. **No Accuracy Benefit from Mandatory System 1 Gating on Hard Tasks:** Forcing System 2 (`Qwen3.8-27B`) to consult System 1 (`Clef Flash`) before edits and before completion did not improve accuracy (`43.3%` vs. `53.3%`, $p = 0.606$). Instead, the two tasks that regressed (`click-decorator-optional-parentheses`: `2/3` $\to$ `0/3`, and `click-gc-borrowed-stdout`: `3/3` $\to$ `2/3`) failed specifically because co-resident memory contention and longer multi-turn contexts triggered 180s HTTP read timeouts mid-trajectory (`11/30` tasks aborted on 3x timeout vs. `5/30` in solo mode).
+  2. **De-Biased Cognitive Bias Probe Results:** Once the false-positive regex (matching option `"A"` as the English article `"a"`) and uncalibrated overconfidence threshold were fixed in [`clef.py`](../clef.py), Clef Flash exhibited a **`3.4%` call lapse rate (`2/58` calls)**, with **zero** anchoring, framing, or brittle overconfidence lapses.
+
 ---
 
 ## Summary of Minor Code Bugs Found in Repo
