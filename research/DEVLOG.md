@@ -259,6 +259,19 @@ Following a rigorous methodological and statistical audit (see [`research/REVIEW
   - **Pass@1 Accuracy**: `50.0%` (`15/30`) vs. `76.7%` (`23/30`) — Delta: **`+26.7%`** (Run-level Welch's $t = 4.000, p = 0.024$; pooled Fisher's exact $p = 0.0596$; `4/4` non-tied tasks improved in Nemotron's favor).
   - **Speed & Efficiency**: Nemotron ran **`24.0%` faster** than DeepSeek V4 Flash (`36m 38s` vs. `48m 14s`) and **`48.2%` faster** than Qwen3.8-27B Solo (`36m 38s` vs. `70m 42s`, $p = 0.008$), using significantly fewer turns per task than DeepSeek V4 Flash (`20.2` vs. `22.6`, $p = 0.008$).
 
+**Trajectory & Failure-Mode Analysis (`Qwen3.8-27B` vs. `DeepSeek V4 Flash` vs. `Nemotron 3.5 Super VL`)**:
+1. **Why `Qwen3.8-27B` Punched Above Its Weight (`53.3%` Pass@1, `8/10` Pass@3)**:
+   - Despite being a 27B NVFP4 model with zero file/function hints in the hardened prompts, `Qwen3.8-27B` solved **8 out of 10** hard tasks at least once (`Pass@3 = 80%`, tying `Nemotron 3.5 Super VL`) and peaked at `7/10` in a single run (`cfaaf48e`).
+   - **Multi-File Architectural Completeness**: On `click-decorator-optional-parentheses`, supporting `@click.command`, `@click.group`, `@grp.command`, and `@grp.group` without parentheses requires patching both top-level functions in `src/click/decorators.py` and `Group` methods in `src/click/core.py`. Qwen located and patched both files cleanly (`2/3` runs, solving Run 2 in 9 turns).
+   - **Disciplined Import Hygiene**: When blocked from editing `tests/test_imports.py`, Qwen immediately understood why top-level `import difflib` failed `test_light_imports` and either scoped `from difflib import get_close_matches` lazily inside `format_message()` or wrote a 6-line pure-Python LCS helper.
+   - **Primary Bottleneck**: Qwen's main weakness was latency/timeout exhaustion rather than code comprehension (`~71m/run` vs. Nemotron's `~37m/run`, with `5/30` solo task trials hitting 180s request timeouts late in long trajectories).
+2. **Why `DeepSeek V4 Flash` Disappointed on Multi-File Tasks (`50.0%` Pass@1, `6/10` Pass@3)**:
+   - While fast (`48m/run`) and reliable on self-contained subsystems (`3/3` on `powershell`, `zsh-colons`, `gc-borrowed-stdout`, and `suggest-possible-options-difflib`), `DeepSeek V4 Flash` exhibited classic "Flash-tier" blind spots on two multi-file tasks (`0/3` on both):
+   - **Partial Multi-File Edits (`click-decorator-optional-parentheses`, `0/3`)**: DS4 updated `@click.command`, `@grp.command`, and top-level `@click.group` in `decorators.py`, but missed `Group.group()` in `core.py` (`AttributeError: 'function' object has no attribute 'command'` on nested `@grp2.command`), burning all 25 turns tweaking `decorators.py` and type overloads.
+   - **Last-Turn Edge-Case Regressions (`click-nosuchcommand-fuzzy-suggestions`, `0/3`)**: Across its 3 runs, DS4 failed at Turn 25 due to three separate unforced errors: (1) Run `f4838f42` passed all 642 functional tests but left `import difflib` at the module top level without re-running `tests/test_imports.py`; (2) Run `0dd4d150` double-quoted the suggestion (`Did you mean ''--count''?`); and (3) Run `3bf5204c` altered `NoSuchOption`'s existing `No such option: --foo` prefix (dropping the colon) and broke `tests/test_options.py`.
+3. **Why `Nemotron 3.5 Super VL` Dominated (`76.7%` Pass@1, `8/10` Pass@3, `36m 38s` avg)**:
+   - Combined faster inference than `DeepSeek V4 Flash` (via Mamba-2 + LiLiCorr speculative decoding) with thorough multi-file verification, sweeping `3/3` (`100%`) across 7 of the 10 hard tasks and `2/3` on `click-nosuchcommand-fuzzy-suggestions`.
+
 ---
 
 ## 3. Operational Reference for Future LLMs
